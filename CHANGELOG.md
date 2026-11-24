@@ -266,8 +266,8 @@ Notable changes to C-Harness. The format follows
 - `ch-app`: a prompt chip, the one chip that can be pressed: a hairline box taller than a label
   chip, with muted words that brighten under the pointer. While its prompt loads it shows the
   ring before the words. A status chip shows a session's state as its nine-cell mark and one
-  word; Starting takes the ring and Running the moving Working cells. Only Needs you (amber) and
-  Failed (red) color their word, and Landed stays neutral. The gallery's states page now names
+  word; Starting and Running take the ring. Only Needs you (amber) and Failed (red) color their
+  word, and Landed stays neutral. The gallery's states page now names
   each state under the control, as the board does, and adds the plain button, the prompt chip,
   the seven status chips and the composer's three prompt chips to try. No screen uses them yet.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,

@@ -1,9 +1,9 @@
 //! A session's state as a status chip shows it: a mark, one word, and the color of that word.
 //!
-//! A state at rest keeps its nine-cell pattern and Starting takes the ring. Running takes the
-//! nine-cell Working mark: the ring is kept for work the person is waiting on. Color comes only
-//! with an outcome that asks for the person: amber when it is their turn, red when the run
-//! failed. A landed session stays neutral.
+//! A state at rest keeps its nine-cell pattern and a state at work, Starting or Running, takes
+//! the ring, as the board draws the chip. The sidebar row is the one place Running shows the
+//! moving Working cells instead. Color comes only with an outcome that asks for the person: amber
+//! when it is their turn, red when the run failed. A landed session stays neutral.
 
 use ch_core::SessionState;
 use ch_ui::Palette;
@@ -32,8 +32,7 @@ pub enum StatusMark {
 pub fn status_mark(state: SessionState) -> StatusMark {
     match state {
         SessionState::Idle => StatusMark::Cells(State::Idle),
-        SessionState::Starting => StatusMark::Ring,
-        SessionState::Running => StatusMark::Cells(State::Working),
+        SessionState::Starting | SessionState::Running => StatusMark::Ring,
         SessionState::NeedsYou => StatusMark::Cells(State::NeedsYou),
         SessionState::NeedsReview => StatusMark::Cells(State::Review),
         SessionState::Landed => StatusMark::Cells(State::Landed),
@@ -109,13 +108,13 @@ mod tests {
     }
 
     #[test]
-    fn only_starting_takes_the_ring_and_running_takes_the_working_cells() {
+    fn the_states_at_work_take_the_ring_and_the_rest_keep_their_cells() {
         assert_eq!(
             SESSION_STATES.map(status_mark),
             [
                 StatusMark::Cells(State::Idle),
                 StatusMark::Ring,
-                StatusMark::Cells(State::Working),
+                StatusMark::Ring,
                 StatusMark::Cells(State::NeedsYou),
                 StatusMark::Cells(State::Review),
                 StatusMark::Cells(State::Landed),

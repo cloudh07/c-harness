@@ -55,7 +55,7 @@ pub fn risk_chip(id: impl Into<ElementId>, p: Palette, risk: Risk) -> Div {
 }
 
 /// A session's state as a chip: its mark and one word. A label, so it has no hover state. The
-/// Working cells and the ring move unless `reduce_motion` is set.
+/// ring of a state at work turns unless `reduce_motion` is set.
 pub fn status_chip(
     id: impl Into<ElementId>,
     p: Palette,
