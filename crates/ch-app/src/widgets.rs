@@ -12,7 +12,7 @@ use gpui_kit::{
 use crate::assets::{Icon, icon};
 pub use crate::button_look::Tone;
 use crate::button_look::{Look, Press, Shown, look};
-use crate::ring::ring;
+use crate::ring::{ring, still};
 
 #[cfg(target_os = "windows")]
 pub const MONO: &str = "Consolas";
@@ -228,29 +228,149 @@ pub fn icon_text_button(
     paint(p, base, tone, enabled)
 }
 
-/// A button whose action is in flight. The ring takes the icon's place and `text` says what is
-/// happening. It takes no clicks, and it keeps its full color: it is working, not unavailable.
+/// What a text button says: its words, with an icon before them or not.
+#[derive(Clone, Debug)]
+pub struct Face {
+    glyph: Option<Icon>,
+    text: SharedString,
+}
+
+impl Face {
+    /// Words alone.
+    pub fn text(text: impl Into<SharedString>) -> Self {
+        Self {
+            glyph: None,
+            text: text.into(),
+        }
+    }
+
+    /// Words with `glyph` before them.
+    pub fn icon(glyph: Icon, text: impl Into<SharedString>) -> Self {
+        Self {
+            glyph: Some(glyph),
+            text: text.into(),
+        }
+    }
+}
+
+/// Where a button's action stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// It can be pressed.
+    Ready,
+    /// It cannot be pressed now, and looks it.
+    Unavailable,
+    /// Its action is in flight. The ring and the verb show, it takes no clicks, and it keeps its
+    /// full color: it is working, not unavailable.
+    InFlight,
+}
+
+impl Run {
+    /// An action in flight wins over one that cannot start now, so a button that is landing
+    /// keeps its colors even though a second landing is not allowed.
+    pub fn of(enabled: bool, in_flight: bool) -> Self {
+        match (in_flight, enabled) {
+            (true, _) => Run::InFlight,
+            (false, true) => Run::Ready,
+            (false, false) => Run::Unavailable,
+        }
+    }
+}
+
+/// Lays `faces` over one another in one grid cell and shows only the one at `shown`. A hidden
+/// face keeps its place in the layout, so the stack is as wide as its widest face whichever one
+/// shows, and a button that changes face keeps its width.
+fn stack(faces: impl IntoIterator<Item = Div>, shown: usize) -> Div {
+    (0..)
+        .zip(faces)
+        .fold(div().grid().grid_cols_max_content(1), |stack, (i, face)| {
+            let face = face
+                .col_start(1)
+                .row_start(1)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(tokens::space::ICON_GAP));
+            stack.child(if i == shown { face } else { face.invisible() })
+        })
+}
+
+/// A face's icon and words, drawn in `tone`.
+fn face_content(p: Palette, face: &Face, tone: Tone) -> Div {
+    div()
+        .children(
+            face.glyph
+                .map(|glyph| button_icon(p, glyph, LABEL_ICON, tone)),
+        )
+        .child(label(face.text.clone()))
+}
+
+/// The ring and the verb in progress. The ring turns only while it shows: a hidden one is still
+/// laid out, and a turning ring would ask for a new frame on every frame.
+fn busy_content(p: Palette, busy: SharedString, tone: Tone, turning: bool) -> Div {
+    let color = look(p, tone, Press::Rest).text;
+    let mark = if turning {
+        ring("ring", ch_ui::ring::MD, color).into_any_element()
+    } else {
+        still(ch_ui::ring::MD, color).into_any_element()
+    };
+    div().child(mark).child(label(busy))
+}
+
+/// The rest face and the busy face stacked in a `size` frame, showing the busy one when
+/// `in_flight`. Each face is laid out in both states, so the frame keeps one width.
+fn busy_frame(
+    p: Palette,
+    id: impl Into<ElementId>,
+    rest: &Face,
+    busy: SharedString,
+    tone: Tone,
+    size: ControlSize,
+    run: Run,
+) -> Button {
+    let in_flight = run == Run::InFlight;
+    let shown_text = if in_flight {
+        busy.clone()
+    } else {
+        rest.text.clone()
+    };
+    let faces = [
+        face_content(p, rest, tone),
+        busy_content(p, busy, tone, in_flight),
+    ];
+    frame(id, size, run == Run::Ready)
+        .accessibility_label(shown_text)
+        .child(stack(faces, usize::from(in_flight)))
+}
+
+/// A button that can show its action in flight, at the medium size: `rest` while it waits, then
+/// the ring and `busy`, the verb in progress, while it runs. It is as wide in both states. The
+/// caller adds `on_click`; a button that is not [`Run::Ready`] drops it.
 pub fn busy_button(
     p: Palette,
     id: impl Into<ElementId>,
-    text: impl Into<SharedString>,
+    rest: &Face,
+    busy: impl Into<SharedString>,
     tone: Tone,
+    run: Run,
 ) -> Button {
-    sized_busy_button(p, id, text, tone, tokens::button::MEDIUM)
+    sized_busy_button(p, id, rest, busy, tone, tokens::button::MEDIUM, run)
 }
 
 fn sized_busy_button(
     p: Palette,
     id: impl Into<ElementId>,
-    text: impl Into<SharedString>,
+    rest: &Face,
+    busy: impl Into<SharedString>,
     tone: Tone,
     size: ControlSize,
+    run: Run,
 ) -> Button {
-    let rest = look(p, tone, Press::Rest);
-    let base = frame(id, size, false)
-        .child(ring("ring", ch_ui::ring::MD, rest.text))
-        .child(label(text));
-    dress(base, rest)
+    let base = busy_frame(p, id, rest, busy.into(), tone, size, run);
+    match run {
+        Run::InFlight => dress(base, look(p, tone, Press::Rest)),
+        Run::Ready | Run::Unavailable => paint(p, base, tone, run == Run::Ready),
+    }
 }
 
 /// A square button that shows only an icon, at the medium size. `label` is read by screen
@@ -290,7 +410,8 @@ pub fn sized_icon_button(
 }
 
 /// A text button held in one state for the gallery, so hover, press and focus can be seen
-/// without a pointer or a keyboard. `busy` is the label it shows while loading.
+/// without a pointer or a keyboard. `busy` is the label it shows while loading. Every state is
+/// drawn with both faces laid out, so a row of states shows the button keeping its width.
 pub fn specimen(
     p: Palette,
     id: impl Into<ElementId>,
@@ -300,15 +421,17 @@ pub fn specimen(
     size: ControlSize,
     shown: Shown,
 ) -> Button {
-    let colors = look(p, tone, shown.press());
+    let rest = Face::text(text);
+    let held = |id: ElementId, run: Run| busy_frame(p, id, &rest, busy.into(), tone, size, run);
     match shown {
-        Shown::Default => sized_button(p, id, text, tone, size, true),
-        Shown::Hover | Shown::Pressed => dress(frame(id, size, true).child(label(text)), colors),
-        Shown::Focused => {
-            dress(frame(id, size, true).child(label(text)), colors).shadow(focus_ring(p, p.bg))
+        Shown::Default => sized_busy_button(p, id, &rest, busy, tone, size, Run::Ready),
+        Shown::Hover | Shown::Pressed => {
+            dress(held(id.into(), Run::Ready), look(p, tone, shown.press()))
         }
-        Shown::Loading => sized_busy_button(p, id, busy, tone, size),
-        Shown::Disabled => sized_button(p, id, text, tone, size, false),
+        Shown::Focused => dress(held(id.into(), Run::Ready), look(p, tone, Press::Rest))
+            .shadow(focus_ring(p, p.bg)),
+        Shown::Loading => sized_busy_button(p, id, &rest, busy, tone, size, Run::InFlight),
+        Shown::Disabled => sized_busy_button(p, id, &rest, busy, tone, size, Run::Unavailable),
     }
 }
 
@@ -491,5 +614,17 @@ mod tests {
             assert_eq!(Callout::Warning.icon(p).1, p.signal);
             assert_eq!(Callout::Error.icon(p).1, p.danger);
         }
+    }
+
+    #[test]
+    fn an_action_in_flight_shows_as_running_even_when_it_cannot_start_again() {
+        assert_eq!(Run::of(true, true), Run::InFlight);
+        assert_eq!(Run::of(false, true), Run::InFlight);
+    }
+
+    #[test]
+    fn an_action_at_rest_is_ready_only_when_it_is_allowed() {
+        assert_eq!(Run::of(true, false), Run::Ready);
+        assert_eq!(Run::of(false, false), Run::Unavailable);
     }
 }

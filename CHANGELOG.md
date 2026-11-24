@@ -254,6 +254,9 @@ Notable changes to C-Harness. The format follows
   same cells now come in rows: ten for the context meter, which turns amber from 80%, three for
   a risk level, and one per step of a trace, with a running step that blinks. The gallery's
   cells page shows the stills and these rows.
+- `ch-app`: a button whose action is running keeps its width and its tone: Land and open PR
+  shows the ring and "Landing" in the same space, and Discard for good stays red while it
+  shows "Discarding". It takes no clicks until the action ends.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

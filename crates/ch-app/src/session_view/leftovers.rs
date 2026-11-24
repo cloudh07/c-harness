@@ -11,7 +11,7 @@ use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div,
 use super::SessionView;
 use super::resume::can_resume;
 use crate::view_model::age_label;
-use crate::widgets::{Tone, banner, busy_button, button, card, eyebrow, muted};
+use crate::widgets::{Face, Run, Tone, banner, busy_button, button, card, eyebrow, muted};
 use crate::{driver, launch};
 
 type Discarding = Receiver<Result<Option<PathBuf>, String>>;
@@ -411,21 +411,25 @@ fn row_actions(p: Palette, row: &Row, resumable: bool, cx: &mut Context<SessionV
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keep_leftover(&id, cx)))
     };
     let discard = format!("leftover-discard-{session}");
-    let second = if busy {
-        busy_button(p, discard, "Discarding", Tone::Plain)
+    let id = session.clone();
+    let on_discard = cx.listener(move |this, event: &ClickEvent, _, cx| {
+        this.discard_leftover(&id, event.click_count() > 1, cx);
+    });
+    // Deleting starts only from the warning, so the ring and the verb take the place of
+    // "Discard for good", in its tone and its width.
+    let second = if busy || row.confirming {
+        busy_button(
+            p,
+            discard,
+            &Face::text("Discard for good"),
+            "Discarding",
+            Tone::Danger,
+            Run::of(true, busy),
+        )
     } else {
-        let (label, tone) = if row.confirming {
-            ("Discard for good", Tone::Danger)
-        } else {
-            ("Discard", Tone::Plain)
-        };
-        let id = session.clone();
-        button(p, discard, label, tone, true).on_click(cx.listener(
-            move |this, event: &ClickEvent, _, cx| {
-                this.discard_leftover(&id, event.click_count() > 1, cx);
-            },
-        ))
-    };
+        button(p, discard, "Discard", Tone::Plain, true)
+    }
+    .on_click(on_discard);
     div()
         .flex()
         .flex_none()

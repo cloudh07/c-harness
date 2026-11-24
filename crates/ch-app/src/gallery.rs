@@ -28,7 +28,7 @@ use gpui_kit::{
 
 use crate::assets::Icon;
 use crate::ring::{in_flight, ring, still};
-use crate::widgets::{Tone, busy_button, button, eyebrow, icon_text_button};
+use crate::widgets::{Face, Run, Tone, busy_button, eyebrow};
 use trace::Recorder;
 
 /// The argument that opens the gallery instead of the app.
@@ -220,22 +220,46 @@ fn sizes(p: Palette) -> Div {
         ))
 }
 
+/// Each button in flight beside itself at rest, so the two widths can be compared.
 fn buttons(p: Palette) -> Div {
+    let land = Face::icon(Icon::GitPullRequest, "Land and open PR");
+    let discard = Face::text("Discard for good");
     div()
         .flex()
         .items_center()
         .gap_3()
-        .child(busy_button(p, "landing", "Landing", Tone::Primary))
-        .child(icon_text_button(
+        .child(busy_button(
+            p,
+            "landing",
+            &land,
+            "Landing",
+            Tone::Primary,
+            Run::InFlight,
+        ))
+        .child(busy_button(
             p,
             "land",
-            Icon::GitPullRequest,
-            "Land and open PR",
+            &land,
+            "Landing",
             Tone::Primary,
-            true,
+            Run::Ready,
         ))
-        .child(busy_button(p, "discarding", "Discarding", Tone::Plain))
-        .child(button(p, "discard", "Discard", Tone::Plain, false))
+        .child(busy_button(
+            p,
+            "discarding",
+            &discard,
+            "Discarding",
+            Tone::Danger,
+            Run::InFlight,
+        ))
+        .child(busy_button(
+            p,
+            "discard",
+            &discard,
+            "Discarding",
+            Tone::Danger,
+            Run::Ready,
+        ))
 }
 
 fn lines(p: Palette) -> Div {

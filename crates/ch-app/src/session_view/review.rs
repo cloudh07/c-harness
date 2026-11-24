@@ -22,7 +22,9 @@ use crate::view_model::{
     LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, branch_for, check_outcome, check_passed, checklist,
     diff_files, diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows,
 };
-use crate::widgets::{MONO, Tone, busy_button, button, eyebrow, icon_text_button, muted};
+use crate::widgets::{
+    Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted,
+};
 
 const PANEL_WIDTH: f32 = 288.0;
 const SHOWN_FILES: usize = 12;
@@ -196,19 +198,17 @@ impl SessionView {
         } else {
             None
         };
-        let land = if landing {
-            busy_button(p, "land", "Landing", Tone::Primary)
-        } else {
-            icon_text_button(
-                p,
-                "land",
-                Icon::GitPullRequest,
-                "Land and open PR",
-                Tone::Primary,
-                can_land,
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.land(cx)))
-        };
+        // While landing the button shows the ring and the verb in the width it had, and drops
+        // the click, so a second landing cannot start.
+        let land = busy_button(
+            p,
+            "land",
+            &Face::icon(Icon::GitPullRequest, "Land and open PR"),
+            "Landing",
+            Tone::Primary,
+            Run::of(can_land, landing),
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.land(cx)));
         let settings = (!self.settings.land_problems().is_empty()).then(|| {
             start(
                 button(p, "land-settings", "Open Settings", Tone::Plain, true)
