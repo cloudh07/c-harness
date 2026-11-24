@@ -10,10 +10,14 @@
 //! every state, the sizes, and the callouts. With `--gallery-page=cells` it shows the nine-cell
 //! mark, [`cells`]: every state in every size, the stills shown when motion is reduced, and the
 //! rows of cells for the context meter, a risk level and a trace's steps.
+//!
+//! With `--gallery-page=states` it shows the state matrix, [`states`]: each control held in
+//! every state, and a segmented control that can be used.
 
 mod buttons;
 mod cells;
 mod lab;
+mod states;
 mod trace;
 
 use std::path::PathBuf;
@@ -21,13 +25,14 @@ use std::path::PathBuf;
 use ch_ui::ring::{LG, MD, SM};
 use ch_ui::{DARK, LIGHT, Palette, tokens};
 use gpui_kit::{
-    App, AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Render, Result,
-    SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
-    rgb, size,
+    App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    Result, SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    div, px, rgb, size,
 };
 
 use crate::assets::Icon;
 use crate::ring::{in_flight, ring, still};
+use crate::seg::Segmented;
 use crate::widgets::{Face, Run, Tone, busy_button, eyebrow};
 use trace::Recorder;
 
@@ -35,7 +40,7 @@ use trace::Recorder;
 pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
-/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons` or `cells`.
+/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells` or `states`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 
 const WIDTH: f32 = 1366.0;
@@ -49,6 +54,7 @@ enum Page {
     Rings,
     Buttons,
     Cells,
+    States,
 }
 
 impl Page {
@@ -65,8 +71,9 @@ impl Page {
             "rings" => Ok(Page::Rings),
             "buttons" => Ok(Page::Buttons),
             "cells" => Ok(Page::Cells),
+            "states" => Ok(Page::States),
             other => Err(format!(
-                "no gallery page is called \"{other}\"; the pages are rings, buttons and cells"
+                "no gallery page is called \"{other}\"; the pages are rings, buttons, cells and states"
             )),
         }
     }
@@ -88,7 +95,20 @@ pub fn open(cx: &mut App) -> Result<()> {
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |_, cx| {
-        cx.new(|_| Gallery { trace, page })
+        cx.new(|cx| {
+            let live = [LIGHT, DARK].map(|p| {
+                cx.new(|cx| {
+                    Segmented::new(
+                        "seg-live",
+                        "View",
+                        ["Changes", "Checks", "Checkpoints"],
+                        p,
+                        cx,
+                    )
+                })
+            });
+            Gallery { trace, page, live }
+        })
     })
     .map(drop)
 }
@@ -121,6 +141,8 @@ struct Gallery {
     /// in place of the gallery.
     trace: Option<Recorder>,
     page: Page,
+    /// A segmented control in each theme, light then dark, that can be used on the state page.
+    live: [Entity<Segmented>; 2],
 }
 
 impl Render for Gallery {
@@ -140,6 +162,9 @@ impl Render for Gallery {
                     .child(cells::column("light", LIGHT, reduce_motion))
                     .child(cells::column("dark", DARK, reduce_motion))
             }
+            (None, Page::States) => window
+                .child(states::column("light", LIGHT, self.live[0].clone().into()))
+                .child(states::column("dark", DARK, self.live[1].clone().into())),
         }
     }
 }
@@ -315,12 +340,16 @@ mod tests {
             Page::from_args(args(&["c-harness", FLAG, "--gallery-page=cells"])),
             Ok(Page::Cells)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=states"])),
+            Ok(Page::States)
+        );
     }
 
     #[test]
     fn an_unknown_page_is_an_error_that_names_the_pages() {
         let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
         assert!(err.contains("\"button\""), "{err}");
-        assert!(err.contains("rings, buttons and cells"), "{err}");
+        assert!(err.contains("rings, buttons, cells and states"), "{err}");
     }
 }

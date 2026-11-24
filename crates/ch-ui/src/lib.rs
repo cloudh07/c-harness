@@ -40,6 +40,38 @@ pub struct Mark {
     pub core: u32,
 }
 
+/// One drop shadow straight down, with no spread: `0 y blur` in a color at `alpha` percent.
+/// Whole percents keep the board's values exact and the palette comparable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shadow {
+    pub y: u8,
+    pub blur: u8,
+    pub color: u32,
+    pub alpha: u8,
+}
+
+impl Shadow {
+    const fn new(y: u8, blur: u8, color: u32, alpha: u8) -> Self {
+        Self {
+            y,
+            blur,
+            color,
+            alpha,
+        }
+    }
+
+    /// The alpha as a fraction, for drawing.
+    #[must_use]
+    pub fn opacity(self) -> f32 {
+        f32::from(self.alpha) / 100.0
+    }
+}
+
+/// The shadows under raised things in dark: black, stronger than in light.
+const DARK_SHADE: u32 = 0x00_0000;
+/// The shadows under raised things in light: the darkest neutral, not black.
+const LIGHT_SHADE: u32 = 0x18_181B;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub theme: Theme,
@@ -81,6 +113,12 @@ pub struct Palette {
     pub track: u32,
     /// The segmented control's thumb. Its shadow, not its color, sets it apart from the track.
     pub thumb: u32,
+    /// Under the thumb of a segmented control.
+    pub thumb_shadow: Shadow,
+    /// Under the approval card and the composer: a close shadow, then a soft one.
+    pub shadow: [Shadow; 2],
+    /// Under the composer while it has focus, a little deeper than [`Palette::shadow`].
+    pub shadow_focus: [Shadow; 2],
     pub mark: Mark,
     status: [u32; Status::ALL.len()],
     tools: [u32; ToolGroup::ALL.len()],
@@ -125,6 +163,15 @@ pub const DARK: Palette = Palette {
     del: 0x3D2A2D,
     track: 0x212125,
     thumb: 0x34343A,
+    thumb_shadow: Shadow::new(1, 2, DARK_SHADE, 40),
+    shadow: [
+        Shadow::new(1, 2, DARK_SHADE, 30),
+        Shadow::new(4, 12, DARK_SHADE, 20),
+    ],
+    shadow_focus: [
+        Shadow::new(1, 2, DARK_SHADE, 36),
+        Shadow::new(6, 14, DARK_SHADE, 28),
+    ],
     mark: Mark {
         outer: DARK_TEXT,
         middle: DARK_MUTED,
@@ -179,6 +226,15 @@ pub const LIGHT: Palette = Palette {
     del: 0xF9EBEB,
     track: 0xEDEDF0,
     thumb: 0xFFFFFF,
+    thumb_shadow: Shadow::new(1, 2, LIGHT_SHADE, 12),
+    shadow: [
+        Shadow::new(1, 2, LIGHT_SHADE, 5),
+        Shadow::new(4, 12, LIGHT_SHADE, 4),
+    ],
+    shadow_focus: [
+        Shadow::new(1, 2, LIGHT_SHADE, 7),
+        Shadow::new(6, 14, LIGHT_SHADE, 8),
+    ],
     mark: Mark {
         outer: LIGHT_TEXT,
         middle: LIGHT_MUTED,
@@ -373,6 +429,48 @@ mod tests {
                 ratio >= min,
                 "{theme} {name} on {bg_name} is {ratio:.2}:1, needs {min}:1"
             );
+        }
+    }
+
+    #[test]
+    fn shadows_match_the_board() {
+        let thumb = |p: Palette| (p.thumb_shadow.y, p.thumb_shadow.blur, p.thumb_shadow.alpha);
+        assert_eq!(thumb(LIGHT), (1, 2, 12));
+        assert_eq!(thumb(DARK), (1, 2, 40));
+        let pair = |s: [Shadow; 2]| s.map(|s| (s.y, s.blur, s.alpha));
+        assert_eq!(pair(LIGHT.shadow), [(1, 2, 5), (4, 12, 4)]);
+        assert_eq!(pair(DARK.shadow), [(1, 2, 30), (4, 12, 20)]);
+        assert_eq!(pair(LIGHT.shadow_focus), [(1, 2, 7), (6, 14, 8)]);
+        assert_eq!(pair(DARK.shadow_focus), [(1, 2, 36), (6, 14, 28)]);
+    }
+
+    #[test]
+    fn every_shadow_is_a_neutral_shade_that_shows() {
+        for (theme, p) in THEMES {
+            let shade = if theme == "dark" {
+                0x00_0000
+            } else {
+                0x18_181B
+            };
+            let all = [p.thumb_shadow]
+                .into_iter()
+                .chain(p.shadow)
+                .chain(p.shadow_focus);
+            for s in all {
+                assert_eq!(s.color, shade, "{theme} {s:?}");
+                assert!(s.alpha > 0 && s.alpha <= 100, "{theme} {s:?}");
+                assert!(s.opacity() > 0.0 && s.opacity() <= 1.0, "{theme} {s:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_focused_shadow_is_deeper_than_a_resting_one() {
+        for (theme, p) in THEMES {
+            for (rest, focus) in p.shadow.iter().zip(p.shadow_focus) {
+                assert!(focus.alpha > rest.alpha, "{theme}");
+                assert!(focus.y >= rest.y && focus.blur >= rest.blur, "{theme}");
+            }
         }
     }
 

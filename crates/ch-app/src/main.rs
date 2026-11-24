@@ -17,6 +17,7 @@ mod panels;
 mod parts;
 mod preflight;
 mod ring;
+mod seg;
 mod session_view;
 mod settings;
 mod settings_view;

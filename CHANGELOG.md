@@ -257,6 +257,12 @@ Notable changes to C-Harness. The format follows
 - `ch-app`: a button whose action is running keeps its width and its tone: Land and open PR
   shows the ring and "Landing" in the same space, and Discard for good stays red while it
   shows "Discarding". It takes no clicks until the action ends.
+- `ch-app`: a segmented control. The picked choice sits on a raised thumb that slides to the
+  next pick with a small overshoot, or jumps there with reduced motion. The left and right arrow
+  keys move the pick and wrap at both ends, and keyboard focus rings the thumb. `ch-ui` gains
+  the shadow tokens for the thumb and for raised surfaces in both themes. The developer
+  gallery's `--gallery-page=states` holds the control in every state and has one in each theme
+  to try. No screen uses it yet.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

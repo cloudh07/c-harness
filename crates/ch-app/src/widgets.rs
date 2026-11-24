@@ -1,7 +1,7 @@
 //! Small styled pieces shared by the views, so every screen uses the same palette rules.
 
 use ch_ui::tokens::{self, ControlSize};
-use ch_ui::{Palette, Status};
+use ch_ui::{Palette, Shadow, Status};
 use gpui_kit::base::{Button, ColorTokens, Theme, ThemeAppearance};
 use gpui_kit::{
     AnyView, App, AppContext, BoxShadow, Context, Div, ElementId, FontWeight, Hsla,
@@ -125,6 +125,12 @@ fn dress<S: Styled>(s: S, look: Look) -> S {
 /// part to open the gap. The gap therefore shows `ground`, not what is really under the button,
 /// and the ring's outer corners keep the button's radius instead of growing with it.
 fn focus_ring(p: Palette, ground: u32) -> Vec<BoxShadow> {
+    focus_ring_at(p, ground, tokens::focus::OFFSET)
+}
+
+/// The focus ring `offset` px outside the edge, as in [`focus_ring`]. Both shadows are filled
+/// shapes, so whatever carries the ring paints its own fill over them.
+pub fn focus_ring_at(p: Palette, ground: u32, offset: f32) -> Vec<BoxShadow> {
     let shadow = |color: u32, spread: f32| BoxShadow {
         color: hsla(color),
         offset: point(px(0.0), px(0.0)),
@@ -133,9 +139,25 @@ fn focus_ring(p: Palette, ground: u32) -> Vec<BoxShadow> {
         inset: false,
     };
     vec![
-        shadow(p.accent, tokens::focus::OFFSET + tokens::focus::RING),
-        shadow(ground, tokens::focus::OFFSET),
+        shadow(p.accent, offset + tokens::focus::RING),
+        shadow(ground, offset),
     ]
+}
+
+/// The palette's drop shadows as GPUI draws them, the first underneath.
+pub fn drop_shadows(list: &[Shadow]) -> Vec<BoxShadow> {
+    list.iter()
+        .map(|s| BoxShadow {
+            color: Hsla {
+                a: s.opacity(),
+                ..hsla(s.color)
+            },
+            offset: point(px(0.0), px(f32::from(s.y))),
+            blur_radius: px(f32::from(s.blur)),
+            spread_radius: px(0.0),
+            inset: false,
+        })
+        .collect()
 }
 
 /// Draws the focus ring with its gap in `ground`. Buttons assume they sit on the window
