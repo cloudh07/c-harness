@@ -12,7 +12,8 @@
 //! rows of cells for the context meter, a risk level and a trace's steps.
 //!
 //! With `--gallery-page=states` it shows the state matrix, [`states`]: each control held in
-//! every state, and a segmented control that can be used.
+//! every state, a status chip for each session state, and a segmented control and the prompt
+//! chips, which can be used.
 
 mod buttons;
 mod cells;
@@ -25,9 +26,9 @@ use std::path::PathBuf;
 use ch_ui::ring::{LG, MD, SM};
 use ch_ui::{DARK, LIGHT, Palette, tokens};
 use gpui_kit::{
-    App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    Result, SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    div, px, rgb, size,
+    AnyView, App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, Result, SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, div, px, rgb, size,
 };
 
 use crate::assets::Icon;
@@ -162,9 +163,13 @@ impl Render for Gallery {
                     .child(cells::column("light", LIGHT, reduce_motion))
                     .child(cells::column("dark", DARK, reduce_motion))
             }
-            (None, Page::States) => window
-                .child(states::column("light", LIGHT, self.live[0].clone().into()))
-                .child(states::column("dark", DARK, self.live[1].clone().into())),
+            (None, Page::States) => {
+                let reduce_motion = cx.reduce_motion();
+                let [light, dark] = self.live.clone().map(AnyView::from);
+                window
+                    .child(states::column("light", LIGHT, light, reduce_motion))
+                    .child(states::column("dark", DARK, dark, reduce_motion))
+            }
         }
     }
 }

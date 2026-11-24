@@ -137,6 +137,22 @@ pub mod button {
     };
 }
 
+/// Chips: small labels in a hairline box. Only the prompt chip can be pressed.
+pub mod chip {
+    use super::{ControlSize, height, radius, text};
+
+    /// A label chip's left and right padding; it falls between two steps of the space scale.
+    pub const PAD_X: f32 = 7.0;
+    /// A prompt chip: pressed like a small button, so it is taller than a label chip, with a
+    /// little more room each side.
+    pub const PROMPT: ControlSize = ControlSize {
+        height: height::PROMPT_CHIP,
+        pad_x: 9.0,
+        radius: radius::SMALL,
+        label: text::LABEL_SMALL,
+    };
+}
+
 /// Heights of rows and controls.
 pub mod height {
     /// A session row with one line.
@@ -420,6 +436,16 @@ mod tests {
             assert!(size.radius * 2.0 < size.height, "{size:?} is a pill");
             assert!(size.label.size < size.height, "{size:?}");
         }
+    }
+
+    #[test]
+    fn a_prompt_chip_is_a_taller_chip_with_more_room() {
+        let prompt = chip::PROMPT;
+        assert!(prompt.height > height::CHIP);
+        assert!(prompt.pad_x > chip::PAD_X);
+        assert!(prompt.label.size > text::LABEL_TINY.size);
+        assert!(prompt.radius * 2.0 < prompt.height, "a pill");
+        assert!(height::PRESSABLE.contains(&prompt.height));
     }
 
     #[test]

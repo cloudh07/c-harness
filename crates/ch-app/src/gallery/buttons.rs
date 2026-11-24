@@ -23,6 +23,7 @@ const fn copy(tone: Tone) -> (&'static str, &'static str) {
         Tone::Plain => ("Open diff", "Opening"),
         Tone::Ghost => ("Cancel", "Cancelling"),
         Tone::Danger => ("Discard changes", "Discarding"),
+        Tone::Chip => ("Explain restore.rs", "Explain restore.rs"),
     }
 }
 
@@ -32,6 +33,7 @@ const fn tone_name(tone: Tone) -> &'static str {
         Tone::Plain => "Plain",
         Tone::Ghost => "Ghost",
         Tone::Danger => "Danger",
+        Tone::Chip => "Prompt chip",
     }
 }
 

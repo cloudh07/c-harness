@@ -388,11 +388,70 @@ fn sized_busy_button(
     size: ControlSize,
     run: Run,
 ) -> Button {
-    let base = busy_frame(p, id, rest, busy.into(), tone, size, run);
+    finish(
+        p,
+        busy_frame(p, id, rest, busy.into(), tone, size, run),
+        tone,
+        run,
+    )
+}
+
+/// Colors a framed control for where its action stands. One in flight keeps its rest colors and
+/// takes no hover or press look; it is working, not unavailable.
+fn finish(p: Palette, base: Button, tone: Tone, run: Run) -> Button {
     match run {
         Run::InFlight => dress(base, look(p, tone, Press::Rest)),
         Run::Ready | Run::Unavailable => paint(p, base, tone, run == Run::Ready),
     }
+}
+
+/// A control held in `shown` for the gallery, so hover, press and focus can be seen without a
+/// pointer or a keyboard. `framed` draws the control, uncolored, for a [`Run`].
+fn hold(p: Palette, tone: Tone, shown: Shown, framed: impl Fn(Run) -> Button) -> Button {
+    match shown {
+        Shown::Default => finish(p, framed(Run::Ready), tone, Run::Ready),
+        Shown::Hover | Shown::Pressed => dress(framed(Run::Ready), look(p, tone, shown.press())),
+        Shown::Focused => {
+            dress(framed(Run::Ready), look(p, tone, Press::Rest)).shadow(focus_ring(p, p.bg))
+        }
+        Shown::Loading => finish(p, framed(Run::InFlight), tone, Run::InFlight),
+        Shown::Disabled => finish(p, framed(Run::Unavailable), tone, Run::Unavailable),
+    }
+}
+
+/// The prompt chip's box: a pressable chip, taller than a label chip. While its prompt is sent
+/// the ring comes before the words, and the chip grows by the ring, as the board's state matrix
+/// draws it. Only buttons keep their width while they work.
+fn chip_frame(p: Palette, id: impl Into<ElementId>, text: SharedString, run: Run) -> Button {
+    let color = look(p, Tone::Chip, Press::Rest).text;
+    frame(id, tokens::chip::PROMPT, run == Run::Ready)
+        .accessibility_label(text.clone())
+        .children((run == Run::InFlight).then(|| ring("ring", ch_ui::ring::SM, color)))
+        .child(label(text))
+}
+
+/// A prompt chip: a suggested prompt sent with one press. The caller adds `on_click`; a chip that
+/// is not [`Run::Ready`] drops it.
+pub fn prompt_chip(
+    p: Palette,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    run: Run,
+) -> Button {
+    finish(p, chip_frame(p, id, text.into(), run), Tone::Chip, run)
+}
+
+/// A prompt chip held in one state for the gallery.
+pub fn prompt_specimen(
+    p: Palette,
+    id: impl Into<ElementId>,
+    text: &'static str,
+    shown: Shown,
+) -> Button {
+    let id = id.into();
+    hold(p, Tone::Chip, shown, |run| {
+        chip_frame(p, id.clone(), text.into(), run)
+    })
 }
 
 /// A square button that shows only an icon, at the medium size. `label` is read by screen
@@ -444,17 +503,10 @@ pub fn specimen(
     shown: Shown,
 ) -> Button {
     let rest = Face::text(text);
-    let held = |id: ElementId, run: Run| busy_frame(p, id, &rest, busy.into(), tone, size, run);
-    match shown {
-        Shown::Default => sized_busy_button(p, id, &rest, busy, tone, size, Run::Ready),
-        Shown::Hover | Shown::Pressed => {
-            dress(held(id.into(), Run::Ready), look(p, tone, shown.press()))
-        }
-        Shown::Focused => dress(held(id.into(), Run::Ready), look(p, tone, Press::Rest))
-            .shadow(focus_ring(p, p.bg)),
-        Shown::Loading => sized_busy_button(p, id, &rest, busy, tone, size, Run::InFlight),
-        Shown::Disabled => sized_busy_button(p, id, &rest, busy, tone, size, Run::Unavailable),
-    }
+    let id = id.into();
+    hold(p, tone, shown, |run| {
+        busy_frame(p, id.clone(), &rest, busy.into(), tone, size, run)
+    })
 }
 
 /// A labelled input. The input draws its own text; this draws the box around it.

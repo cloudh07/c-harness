@@ -1,21 +1,22 @@
-//! The board's small parts that carry a level in cells: a chip, the risk chip, the context meter
-//! and a row of cells with words beside it. Chips are neutral; the cells carry the level and the
-//! words name it.
+//! The board's small parts that carry a level in cells: a chip, the risk chip, the status chip,
+//! the context meter and a row of cells with words beside it. Chips are neutral; the cells carry
+//! the level and the words name it.
 
 use std::sync::Arc;
 
+use ch_core::SessionState;
 use ch_ui::Palette;
 use ch_ui::cell_row::{self, Risk, Row};
 use ch_ui::tokens;
 use gpui_kit::{
-    AnyElement, Div, ElementId, FontFeatures, FontWeight, ParentElement, SharedString, Styled, div,
-    px, rgb,
+    AnyElement, Div, ElementId, FontFeatures, FontWeight, IntoElement, ParentElement, SharedString,
+    Styled, div, px, rgb,
 };
 
-use crate::cells::cells;
+use crate::cells::{cells, mark};
+use crate::ring::{ring, still};
+use crate::view_model::{StatusMark, status_color, status_mark, status_word};
 
-/// A chip's left and right padding, from the board; it falls between two steps of the space scale.
-const CHIP_PAD_X: f32 = 7.0;
 /// The space between the meter's cells and its words.
 const METER_GAP: f32 = 8.0;
 
@@ -33,7 +34,7 @@ pub fn chip(p: Palette, lead: Option<AnyElement>, label: impl Into<SharedString>
         .items_center()
         .gap(px(tokens::space::ICON_GAP))
         .h(px(tokens::height::CHIP))
-        .px(px(CHIP_PAD_X))
+        .px(px(tokens::chip::PAD_X))
         .rounded(px(tokens::radius::SMALL))
         .border_1()
         .border_color(rgb(p.border))
@@ -51,6 +52,31 @@ pub fn risk_chip(id: impl Into<ElementId>, p: Palette, risk: Risk) -> Div {
     // Risk cells never blink, so whether motion is reduced makes no difference here.
     let level = cells(id, &p, &risk.row(), false);
     chip(p, Some(level), risk.label())
+}
+
+/// A session's state as a chip: its mark and one word. A label, so it has no hover state. The
+/// Working cells and the ring move unless `reduce_motion` is set.
+pub fn status_chip(
+    id: impl Into<ElementId>,
+    p: Palette,
+    state: SessionState,
+    reduce_motion: bool,
+) -> Div {
+    let lead = match status_mark(state) {
+        StatusMark::Cells(cell_state) => mark(
+            id,
+            &p,
+            cell_state,
+            ch_ui::cells::ROW,
+            ch_ui::cells::ROW.side(),
+            reduce_motion,
+        ),
+        StatusMark::Ring if reduce_motion => {
+            still(ch_ui::ring::SM, p.text_muted).into_any_element()
+        }
+        StatusMark::Ring => ring(id, ch_ui::ring::SM, p.text_muted).into_any_element(),
+    };
+    chip(p, Some(lead), status_word(state)).text_color(rgb(status_color(p, state)))
 }
 
 /// The share of the context in use as ten cells and words, then `more` after a middle dot, such

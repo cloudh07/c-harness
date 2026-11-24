@@ -14,9 +14,13 @@ pub enum Tone {
     Danger,
     /// No fill or border until hovered. For icon buttons in toolbars.
     Ghost,
+    /// The prompt chip: a hairline edge, no fill until hovered, muted words. Not a button tone,
+    /// so it is left out of [`Tone::ALL`] and the button grid.
+    Chip,
 }
 
 impl Tone {
+    /// The button tones, in the board's order.
     pub const ALL: [Tone; 4] = [Tone::Primary, Tone::Plain, Tone::Ghost, Tone::Danger];
 }
 
@@ -52,6 +56,12 @@ pub fn look(p: Palette, tone: Tone, press: Press) -> Look {
         Press::Hover => Some(p.hover),
         Press::Pressed => Some(p.active),
     };
+    // The quiet tones mute their words until the pointer is on them.
+    let quiet_text = if press == Press::Rest {
+        p.text_muted
+    } else {
+        p.text
+    };
     match tone {
         Tone::Primary => Look {
             fill: Some(match press {
@@ -75,11 +85,12 @@ pub fn look(p: Palette, tone: Tone, press: Press) -> Look {
         Tone::Ghost => Look {
             fill: step(None),
             border: None,
-            text: if press == Press::Rest {
-                p.text_muted
-            } else {
-                p.text
-            },
+            text: quiet_text,
+        },
+        Tone::Chip => Look {
+            fill: step(None),
+            border: Some(p.border),
+            text: quiet_text,
         },
     }
 }
@@ -132,11 +143,19 @@ mod tests {
     use ch_ui::{DARK, LIGHT, contrast_ratio};
 
     const MIN_TEXT_CONTRAST: f64 = 4.5;
+    /// Every tone [`look`] draws: the buttons and the prompt chip.
+    const ALL_LOOKS: [Tone; 5] = [
+        Tone::Primary,
+        Tone::Plain,
+        Tone::Ghost,
+        Tone::Danger,
+        Tone::Chip,
+    ];
 
     #[test]
     fn every_label_reads_in_every_state_on_every_ground() {
         for p in [LIGHT, DARK] {
-            for tone in Tone::ALL {
+            for tone in ALL_LOOKS {
                 for press in Press::ALL {
                     let l = look(p, tone, press);
                     let grounds = l
@@ -158,7 +177,7 @@ mod tests {
     #[test]
     fn rest_hover_and_pressed_differ_for_every_tone() {
         for p in [LIGHT, DARK] {
-            for tone in Tone::ALL {
+            for tone in ALL_LOOKS {
                 let [rest, hover, pressed] = Press::ALL.map(|press| look(p, tone, press));
                 assert_ne!(rest, hover, "{tone:?} hover");
                 assert_ne!(hover, pressed, "{tone:?} pressed");
@@ -170,7 +189,7 @@ mod tests {
     #[test]
     fn pressing_changes_the_fill_not_the_edge() {
         for p in [LIGHT, DARK] {
-            for tone in Tone::ALL {
+            for tone in ALL_LOOKS {
                 let rest = look(p, tone, Press::Rest);
                 for press in [Press::Hover, Press::Pressed] {
                     assert_eq!(
@@ -186,18 +205,49 @@ mod tests {
     #[test]
     fn only_quiet_buttons_wait_for_the_pointer_to_get_a_fill() {
         for p in [LIGHT, DARK] {
-            assert_eq!(look(p, Tone::Ghost, Press::Rest).fill, None);
+            for tone in [Tone::Ghost, Tone::Chip] {
+                assert_eq!(look(p, tone, Press::Rest).fill, None, "{tone:?}");
+            }
             for tone in [Tone::Primary, Tone::Plain, Tone::Danger] {
                 assert!(look(p, tone, Press::Rest).fill.is_some(), "{tone:?}");
             }
         }
     }
 
+    /// The board's `.chip.pick`: a hairline box with muted words that brighten under the
+    /// pointer, filled only on hover and press.
+    #[test]
+    fn a_prompt_chip_keeps_its_hairline_and_brightens_its_words_under_the_pointer() {
+        for p in [LIGHT, DARK] {
+            for press in Press::ALL {
+                assert_eq!(
+                    look(p, Tone::Chip, press).border,
+                    Some(p.border),
+                    "{press:?}"
+                );
+            }
+            assert_eq!(look(p, Tone::Chip, Press::Rest).text, p.text_muted);
+            assert_eq!(look(p, Tone::Chip, Press::Hover).text, p.text);
+            assert_eq!(look(p, Tone::Chip, Press::Hover).fill, Some(p.hover));
+            assert_eq!(look(p, Tone::Chip, Press::Pressed).fill, Some(p.active));
+        }
+    }
+
+    #[test]
+    fn the_button_grid_leaves_the_chip_out() {
+        assert!(!Tone::ALL.contains(&Tone::Chip));
+        assert!(
+            ALL_LOOKS
+                .iter()
+                .all(|tone| *tone == Tone::Chip || Tone::ALL.contains(tone))
+        );
+    }
+
     /// An icon follows its label on hover but cannot follow it on press, so the two must match.
     #[test]
     fn pressing_keeps_the_hover_label_color() {
         for p in [LIGHT, DARK] {
-            for tone in Tone::ALL {
+            for tone in ALL_LOOKS {
                 assert_eq!(
                     look(p, tone, Press::Pressed).text,
                     look(p, tone, Press::Hover).text,

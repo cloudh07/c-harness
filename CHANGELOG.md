@@ -263,6 +263,13 @@ Notable changes to C-Harness. The format follows
   the shadow tokens for the thumb and for raised surfaces in both themes. The developer
   gallery's `--gallery-page=states` holds the control in every state and has one in each theme
   to try. No screen uses it yet.
+- `ch-app`: a prompt chip, the one chip that can be pressed: a hairline box taller than a label
+  chip, with muted words that brighten under the pointer. While its prompt loads it shows the
+  ring before the words. A status chip shows a session's state as its nine-cell mark and one
+  word; Starting takes the ring and Running the moving Working cells. Only Needs you (amber) and
+  Failed (red) color their word, and Landed stays neutral. The gallery's states page now names
+  each state under the control, as the board does, and adds the plain button, the prompt chip,
+  the seven status chips and the composer's three prompt chips to try. No screen uses them yet.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

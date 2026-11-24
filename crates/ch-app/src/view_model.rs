@@ -8,6 +8,7 @@ mod failure;
 mod labels;
 mod land;
 mod place;
+mod status;
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
 pub use failure::{EMPTY_RUN_NOTE, failure_text, first_reply_text, retry_text, secret_rows};
 pub use labels::{age_label, context_near_full, live_title};
@@ -16,6 +17,7 @@ pub use land::{
     pr_link_allowed,
 };
 pub use place::{Place, Sandbox, elide_middle};
+pub use status::{SESSION_STATES, StatusMark, status_color, status_mark, status_word};
 
 /// About what fits in the session header next to its buttons.
 const TITLE_LIMIT: usize = 80;
