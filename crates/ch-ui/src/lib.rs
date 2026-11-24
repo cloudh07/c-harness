@@ -1,15 +1,19 @@
 //! Color tokens as `0xRRGGBB`, and the WCAG contrast math that checks them.
 //!
-//! Neutrals are zinc, so the only hue on screen is a status or a tool. Each theme carries its own
-//! status and tool shades: the light theme uses darker ones, because the bright shades that read
-//! well on near-black fall under 3:1 on white.
+//! Neutrals are a cool grey and the accent is ink, so a hue on screen always means something:
+//! [`Palette::signal`] (amber) marks the one thing that needs the user, [`Palette::danger`] marks a
+//! failure, and [`Palette::success`] and the diff tints appear inside diffs. Each theme carries its
+//! own shades: the light theme uses darker ones, because the bright shades that read well on
+//! near-black fall under 3:1 on white.
 //!
 //! The tests hold these lines on every surface, in both themes:
 //!
 //! - body and muted text, and every status color used as label text, reach 4.5:1;
 //! - faint text reaches 3:1, so it only carries hints a reader can do without;
 //! - a status or tool icon on its own [`TINT`] chip reaches 3:1, and text never sits on a chip;
-//! - the label on a primary button reaches 4.5:1 on its fill;
+//! - a status mark and muted text still read on a selected row;
+//! - the label on a primary button reaches 4.5:1 on its fill, at rest and pressed;
+//! - the composer's focus border reaches 3:1, since it has no ring;
 //! - the brand mark's lanes step down in contrast from the outer arc in.
 //!
 //! [`ring`] holds the loading ring's sizes and motion; [`tokens`] holds type, spacing, radii,
@@ -42,19 +46,38 @@ pub struct Palette {
     pub surface: u32,
     /// Cards, inputs and menus.
     pub elevated: u32,
-    /// A hovered or selected row.
+    /// A hovered row or control.
     pub hover: u32,
+    /// A selected row or a pressed control. A selected row shows its status as a mark and turns
+    /// its subtitle muted, so no colored text sits on this fill.
+    pub active: u32,
     pub border: u32,
-    /// A focused or hovered input's border.
+    /// The composer's resting border, and controls that need a firmer edge.
     pub border_strong: u32,
+    /// The composer's border while it has focus; it shows focus this way instead of a ring.
+    pub border_focus: u32,
     pub text: u32,
     pub text_muted: u32,
     pub text_faint: u32,
     /// The fill of the one primary button on a screen.
     pub primary: u32,
     pub on_primary: u32,
-    /// Focus rings and text selection, nothing else.
+    /// Focus rings and text selection, nothing else. It is ink, never a hue.
     pub accent: u32,
+    /// Amber: the one thing that needs the user, and nothing else.
+    pub signal: u32,
+    /// A failure, and lines a diff removes from a count.
+    pub danger: u32,
+    /// Lines a diff adds, in counts. Landed and passed results stay neutral.
+    pub success: u32,
+    /// The fill behind an added diff line.
+    pub add: u32,
+    /// The fill behind a removed diff line.
+    pub del: u32,
+    /// The segmented control's track.
+    pub track: u32,
+    /// The segmented control's thumb. Its shadow, not its color, sets it apart from the track.
+    pub thumb: u32,
     pub mark: Mark,
     status: [u32; Status::ALL.len()],
     tools: [u32; ToolGroup::ALL.len()],
@@ -63,29 +86,57 @@ pub struct Palette {
 /// How strongly a status or tool color tints the chip behind its icon.
 pub const TINT: f32 = 0.14;
 
+/// How far the primary fill moves toward the background on hover and on press.
+const PRIMARY_HOVER_MIX: f32 = 0.86;
+const PRIMARY_PRESSED_MIX: f32 = 0.72;
+/// An unlit cell of the nine-cell mark: text at this strength over the background.
+const CELL_OFF_MIX: f32 = 0.10;
+
+const DARK_TEXT: u32 = 0xEDEDF0;
+const DARK_MUTED: u32 = 0xA1A1AA;
+const DARK_FAINT: u32 = 0x898994;
+const DARK_SIGNAL: u32 = 0xE2A53D;
+const DARK_DANGER: u32 = 0xF27878;
+const DARK_SUCCESS: u32 = 0x58C27D;
+
 pub const DARK: Palette = Palette {
     theme: Theme::Dark,
-    bg: 0x09090B,
-    surface: 0x111113,
-    elevated: 0x18181B,
-    hover: 0x1F1F23,
-    border: 0x27272A,
-    border_strong: 0x3F3F46,
-    text: 0xFAFAFA,
-    text_muted: 0xA1A1AA,
-    text_faint: 0x71717A,
-    primary: 0xFAFAFA,
-    on_primary: 0x09090B,
-    accent: 0x60A5FA,
+    bg: 0x141416,
+    surface: 0x0F0F11,
+    elevated: 0x1B1B1F,
+    hover: 0x212125,
+    active: 0x2A2A2F,
+    border: 0x25252A,
+    border_strong: 0x35353B,
+    border_focus: 0x6E6E78,
+    text: DARK_TEXT,
+    text_muted: DARK_MUTED,
+    text_faint: DARK_FAINT,
+    primary: 0xE4E4E7,
+    on_primary: 0x18181B,
+    accent: DARK_TEXT,
+    signal: DARK_SIGNAL,
+    danger: DARK_DANGER,
+    success: DARK_SUCCESS,
+    add: 0x25362E,
+    del: 0x3D2A2D,
+    track: 0x212125,
+    thumb: 0x34343A,
     mark: Mark {
-        outer: 0xF4F4F5,
-        middle: 0xA1A1AA,
-        inner: 0x71717A,
-        core: 0xFFFFFF,
+        outer: DARK_TEXT,
+        middle: DARK_MUTED,
+        inner: DARK_FAINT,
+        core: DARK_TEXT,
     },
     // Same order as `Status::ALL`.
     status: [
-        0xF59E0B, 0x60A5FA, 0x22D3EE, 0x4ADE80, 0xF87171, 0xA1A1AA, 0xFB923C,
+        DARK_SIGNAL,
+        0x60A5FA,
+        0x22D3EE,
+        DARK_SUCCESS,
+        DARK_DANGER,
+        0xA1A1AA,
+        0xFB923C,
     ],
     // Same order as `ToolGroup::ALL`.
     tools: [
@@ -93,28 +144,52 @@ pub const DARK: Palette = Palette {
     ],
 };
 
+const LIGHT_TEXT: u32 = 0x18181B;
+const LIGHT_MUTED: u32 = 0x5C5C66;
+const LIGHT_FAINT: u32 = 0x6B6B76;
+// Light signal, success, running and near-cap are a step darker than board v8 (B45309, 15803D,
+// 2563EB, C2410C) at the same hue: the board's shades fall to 4.3:1 as label text on its hover.
+const LIGHT_SIGNAL: u32 = 0xAE5009;
+const LIGHT_DANGER: u32 = 0xB91C1C;
+const LIGHT_SUCCESS: u32 = 0x147C3B;
+
 pub const LIGHT: Palette = Palette {
     theme: Theme::Light,
     bg: 0xFFFFFF,
-    surface: 0xFAFAFA,
+    surface: 0xF6F6F7,
     elevated: 0xFFFFFF,
-    hover: 0xF4F4F5,
-    border: 0xE4E4E7,
-    border_strong: 0xD4D4D8,
-    text: 0x09090B,
-    text_muted: 0x52525B,
-    text_faint: 0x71717A,
-    primary: 0x18181B,
+    hover: 0xEDEDF0,
+    active: 0xE4E4E8,
+    border: 0xE6E6EA,
+    border_strong: 0xD5D5DB,
+    border_focus: 0x8A8A95,
+    text: LIGHT_TEXT,
+    text_muted: LIGHT_MUTED,
+    text_faint: LIGHT_FAINT,
+    primary: LIGHT_TEXT,
     on_primary: 0xFAFAFA,
-    accent: 0x2563EB,
+    accent: LIGHT_TEXT,
+    signal: LIGHT_SIGNAL,
+    danger: LIGHT_DANGER,
+    success: LIGHT_SUCCESS,
+    add: 0xE8F2EC,
+    del: 0xF9EBEB,
+    track: 0xEDEDF0,
+    thumb: 0xFFFFFF,
     mark: Mark {
-        outer: 0x09090B,
-        middle: 0x3F3F46,
-        inner: 0x71717A,
-        core: 0x09090B,
+        outer: LIGHT_TEXT,
+        middle: LIGHT_MUTED,
+        inner: LIGHT_FAINT,
+        core: LIGHT_TEXT,
     },
     status: [
-        0xB45309, 0x2563EB, 0x0E7490, 0x15803D, 0xB91C1C, 0x52525B, 0xC2410C,
+        LIGHT_SIGNAL,
+        0x2462E7,
+        0x0E7490,
+        LIGHT_SUCCESS,
+        LIGHT_DANGER,
+        0x52525B,
+        0xC0400C,
     ],
     tools: [
         0x0369A1, 0x6D28D9, 0x4D7C0F, 0x4338CA, 0xBE185D, 0x0F766E, 0x52525B,
@@ -144,6 +219,21 @@ impl Palette {
     /// The chip behind a status or tool icon, as painted on `under`.
     pub fn chip(&self, color: u32, under: u32) -> u32 {
         blend(color, under, TINT)
+    }
+
+    /// The primary fill under the pointer: a tone step, never a scale.
+    pub fn primary_hover(&self) -> u32 {
+        blend(self.primary, self.bg, PRIMARY_HOVER_MIX)
+    }
+
+    /// The primary fill while pressed.
+    pub fn primary_pressed(&self) -> u32 {
+        blend(self.primary, self.bg, PRIMARY_PRESSED_MIX)
+    }
+
+    /// An unlit cell of the nine-cell mark.
+    pub fn cell_off(&self) -> u32 {
+        blend(self.text, self.bg, CELL_OFF_MIX)
     }
 }
 
@@ -343,9 +433,98 @@ mod tests {
     #[test]
     fn primary_label_reads_on_its_fill_and_the_fill_stands_out() {
         for (theme, p) in THEMES {
-            let label = contrast_ratio(p.on_primary, p.primary);
-            assert!(label >= AA_TEXT, "{theme} primary label is {label:.2}:1");
-            assert_on_every_surface(&p, theme, "primary fill", p.primary, NON_TEXT);
+            for (state, fill) in [
+                ("rest", p.primary),
+                ("hover", p.primary_hover()),
+                ("pressed", p.primary_pressed()),
+            ] {
+                let label = contrast_ratio(p.on_primary, fill);
+                assert!(
+                    label >= AA_TEXT,
+                    "{theme} primary label {state} is {label:.2}:1"
+                );
+                assert_on_every_surface(&p, theme, &format!("primary {state}"), fill, NON_TEXT);
+            }
+        }
+    }
+
+    #[test]
+    fn the_accent_is_ink_and_the_three_hues_are_the_status_colors() {
+        for (theme, p) in THEMES {
+            assert_eq!(p.accent, p.text, "{theme} accent");
+            assert_eq!(p.status(Status::NeedsYou), p.signal, "{theme} signal");
+            assert_eq!(p.status(Status::Error), p.danger, "{theme} danger");
+            assert_eq!(p.status(Status::Done), p.success, "{theme} success");
+        }
+    }
+
+    #[test]
+    fn hover_and_selected_rows_step_away_from_the_background() {
+        for (theme, p) in THEMES {
+            let distance = |c: u32| (relative_luminance(c) - relative_luminance(p.bg)).abs();
+            assert!(
+                distance(p.active) > distance(p.hover) && distance(p.hover) > 0.0,
+                "{theme} hover and active"
+            );
+            assert_ne!(
+                p.hover, p.surface,
+                "{theme} a hovered sidebar row must show"
+            );
+        }
+    }
+
+    #[test]
+    fn a_selected_row_keeps_its_status_marks_and_muted_text() {
+        for (theme, p) in THEMES {
+            for s in Status::ALL {
+                let ratio = contrast_ratio(p.status(s), p.active);
+                assert!(
+                    ratio >= NON_TEXT,
+                    "{theme} {s:?} mark on active is {ratio:.2}:1"
+                );
+            }
+            let muted = contrast_ratio(p.text_muted, p.active);
+            assert!(muted >= AA_TEXT, "{theme} muted on active is {muted:.2}:1");
+        }
+    }
+
+    #[test]
+    fn the_composer_focus_border_stands_out() {
+        for (theme, p) in THEMES {
+            for (bg_name, bg) in [("surface", p.surface), ("elevated", p.elevated)] {
+                let ratio = contrast_ratio(p.border_focus, bg);
+                assert!(
+                    ratio >= NON_TEXT,
+                    "{theme} focus border on {bg_name} is {ratio:.2}:1"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn diff_lines_read_on_their_tints() {
+        for (theme, p) in THEMES {
+            for (tint_name, tint) in [("add", p.add), ("del", p.del)] {
+                for (name, fg) in [("text", p.text), ("muted", p.text_muted)] {
+                    let ratio = contrast_ratio(fg, tint);
+                    assert!(
+                        ratio >= AA_TEXT,
+                        "{theme} {name} on {tint_name} is {ratio:.2}:1"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_unlit_cell_sits_near_the_background() {
+        for (theme, p) in THEMES {
+            let off = p.cell_off();
+            assert!(
+                contrast_ratio(off, p.bg) < contrast_ratio(off, p.text),
+                "{theme} unlit cell {off:06X}"
+            );
+            assert_ne!(off, p.bg, "{theme} an unlit cell must still show");
         }
     }
 
