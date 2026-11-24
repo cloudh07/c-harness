@@ -249,6 +249,11 @@ Notable changes to C-Harness. The format follows
   going round the edge of a 3 by 3 grid) instead of the loading ring, which now stays for plain
   loading. With reduced motion the mark rests as a still comet. The developer gallery's
   `--gallery-page=cells` shows every nine-cell state in every size.
+- `ch-app`: the nine-cell Waiting mark sweeps its middle row and the Writing mark types its
+  rows, each on its own cycle; with reduced motion they rest as a dash and as two lines. The
+  same cells now come in rows: ten for the context meter, which turns amber from 80%, three for
+  a risk level, and one per step of a trace, with a running step that blinks. The gallery's
+  cells page shows the stills and these rows.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

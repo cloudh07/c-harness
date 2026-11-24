@@ -16,10 +16,11 @@
 //! - the composer's focus border reaches 3:1, since it has no ring;
 //! - the brand mark's lanes step down in contrast from the outer arc in.
 //!
-//! [`cells`] holds the nine-cell mark's states, sizes and orbit; [`ring`] holds the loading ring's
-//! sizes and motion; [`tokens`] holds type, spacing, radii, heights, layout widths, focus and
-//! motion.
+//! [`cells`] holds the nine-cell mark's states, sizes and motion; [`cell_row`] holds the rows of
+//! small cells (context meter, risk, trace strip); [`ring`] holds the loading ring's sizes and
+//! motion; [`tokens`] holds type, spacing, radii, heights, layout widths, focus and motion.
 
+pub mod cell_row;
 pub mod cells;
 pub mod ring;
 pub mod tokens;

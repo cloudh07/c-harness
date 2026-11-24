@@ -273,11 +273,67 @@ pub mod motion {
         pub bezier: [f32; 4],
     }
 
+    impl Curve {
+        /// How far along the motion is at `x`, the share of [`Curve::ms`] gone by.
+        #[must_use]
+        pub fn at(self, x: f32) -> f32 {
+            cubic_bezier(self.bezier, x)
+        }
+    }
+
     /// The segmented control's thumb: it slides and settles with a slight overshoot.
     pub const THUMB: Curve = Curve {
         ms: 280,
         bezier: [0.3, 1.25, 0.5, 1.0],
     };
+
+    /// CSS `ease-in-out`.
+    pub const EASE_IN_OUT: [f32; 4] = [0.42, 0.0, 0.58, 1.0];
+
+    /// CSS `cubic-bezier(x1, y1, x2, y2)` at `x`, clamped to 0..=1. The result is not clamped, so
+    /// a curve that overshoots, such as [`THUMB`], returns more than 1 on the way.
+    #[must_use]
+    pub fn cubic_bezier([x1, y1, x2, y2]: [f32; 4], x: f32) -> f32 {
+        // Each axis is B(t) = 3(1-t)^2 t p1 + 3(1-t) t^2 p2 + t^3, with p0 = 0 and p3 = 1.
+        let axis = |p1: f32, p2: f32, t: f32| {
+            let u = 1.0 - t;
+            3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
+        };
+        let slope = |p1: f32, p2: f32, t: f32| {
+            let u = 1.0 - t;
+            3.0 * u * u * p1 + 6.0 * u * t * (p2 - p1) + 3.0 * t * t * (1.0 - p2)
+        };
+        let x = x.clamp(0.0, 1.0);
+        // Newton's method from t = x converges in a few steps for the curves we use; bisection
+        // takes over where the slope is too flat to trust.
+        let mut t = x;
+        for _ in 0..8 {
+            let error = axis(x1, x2, t) - x;
+            if error.abs() < 1e-6 {
+                return axis(y1, y2, t);
+            }
+            let d = slope(x1, x2, t);
+            if d.abs() < 1e-6 {
+                break;
+            }
+            t = (t - error / d).clamp(0.0, 1.0);
+        }
+        let (mut low, mut high) = (0.0_f32, 1.0_f32);
+        t = x;
+        for _ in 0..32 {
+            let at = axis(x1, x2, t);
+            if (at - x).abs() < 1e-6 {
+                break;
+            }
+            if at < x {
+                low = t;
+            } else {
+                high = t;
+            }
+            t = f32::midpoint(low, high);
+        }
+        axis(y1, y2, t)
+    }
 
     /// A nine-cell mark changing state: each cell fades linearly, one after another in reading
     /// order.
@@ -454,5 +510,41 @@ mod tests {
             [Weight::Regular, Weight::Medium, Weight::Semibold].map(|w| w as u16),
             [400, 500, 600]
         );
+    }
+
+    #[test]
+    fn a_curve_starts_at_zero_and_lands_on_one() {
+        for curve in [motion::EASE_IN_OUT, motion::THUMB.bezier] {
+            assert!(motion::cubic_bezier(curve, 0.0).abs() < 1e-4, "{curve:?}");
+            assert!(
+                (motion::cubic_bezier(curve, 1.0) - 1.0).abs() < 1e-4,
+                "{curve:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ease_in_out_is_half_way_at_half_time_and_slow_at_both_ends() {
+        let ease = |x| motion::cubic_bezier(motion::EASE_IN_OUT, x);
+        assert!((ease(0.5) - 0.5).abs() < 1e-4);
+        assert!(ease(0.1) < 0.1, "slow start: {}", ease(0.1));
+        assert!(ease(0.9) > 0.9, "slow landing: {}", ease(0.9));
+        // The browser's ease-in-out reads about 0.129 at a quarter of the way.
+        assert!((ease(0.25) - 0.129).abs() < 0.002, "{}", ease(0.25));
+    }
+
+    #[test]
+    fn the_thumb_passes_its_target_and_comes_back() {
+        let peak = (1..100u8)
+            .map(|step| motion::THUMB.at(f32::from(step) / 100.0))
+            .fold(0.0_f32, f32::max);
+        assert!(peak > 1.0 && peak < 1.1, "overshoot {peak}");
+        assert!((motion::THUMB.at(1.0) - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_curve_holds_its_ends_outside_zero_to_one() {
+        assert!(motion::cubic_bezier(motion::EASE_IN_OUT, -0.5).abs() < 1e-4);
+        assert!((motion::cubic_bezier(motion::EASE_IN_OUT, 1.5) - 1.0).abs() < 1e-4);
     }
 }

@@ -8,7 +8,8 @@
 //!
 //! With `--gallery-page=buttons` it shows the button page instead, [`buttons`]: every tone in
 //! every state, the sizes, and the callouts. With `--gallery-page=cells` it shows the nine-cell
-//! mark, [`cells`]: every state in every size.
+//! mark, [`cells`]: every state in every size, the stills shown when motion is reduced, and the
+//! rows of cells for the context meter, a risk level and a trace's steps.
 
 mod buttons;
 mod cells;

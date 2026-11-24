@@ -14,6 +14,7 @@ mod ledger;
 mod link;
 mod outbound_view;
 mod panels;
+mod parts;
 mod preflight;
 mod ring;
 mod session_view;
