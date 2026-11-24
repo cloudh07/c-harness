@@ -3,13 +3,16 @@
 use std::path::Path;
 
 use ch_ui::Status;
+use ch_ui::ring::LG;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    ClickEvent, Context, Div, FontWeight, ParentElement, SharedString, Styled, div, px, rgb,
+    ClickEvent, Context, Div, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
+    px, rgb,
 };
 
 use super::{Phase, SessionView, header_status};
 use crate::assets::{Icon, icon, status_icon};
+use crate::ring::ring;
 use crate::view_model::{
     Place, Sandbox, branch_for, context_label, context_near_full, cost_label, elide_middle,
     live_title, session_title, usage_label,
@@ -55,6 +58,12 @@ impl SessionView {
         let (place, worktree) = self.place();
         let meta = self.meta(color, label, &place.repo, branch);
         let where_row = self.where_row(&place, worktree);
+        // The ring stays neutral. The word beside it says which state this is.
+        let mark = if glyph == Icon::LoaderCircle {
+            ring("header-ring", LG, p.text).into_any_element()
+        } else {
+            icon(glyph, px(STATUS_ICON), color).into_any_element()
+        };
 
         div()
             .flex()
@@ -65,7 +74,7 @@ impl SessionView {
             .py_3()
             .border_b_1()
             .border_color(rgb(p.border))
-            .child(icon(glyph, px(STATUS_ICON), color))
+            .child(mark)
             .child(
                 div()
                     .flex()

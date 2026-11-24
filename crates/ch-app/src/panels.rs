@@ -4,10 +4,12 @@ use ch_core::{
     Diff, Failure, FailureKind, Landing, Notice, Retrying, ToolCall, ToolStatus, TurnDiff,
 };
 use ch_protocol::runner::Evidence;
+use ch_ui::ring::SM;
 use ch_ui::{Palette, Status, ToolGroup};
 use gpui_kit::{App, ClickEvent, Div, FontWeight, ParentElement, Styled, Window, div, px, rgb};
 
 use crate::assets::{icon, tool_icon};
+use crate::ring::ring;
 use crate::view_model::{
     check_outcome, check_passed, failure_text, first_chars, first_reply_text, last_chars,
     pr_link_allowed, retry_text, turn_diff_title,
@@ -88,10 +90,12 @@ pub fn tool_calls(p: Palette, calls: &[ToolCall]) -> Option<Div> {
         return None;
     }
     let skipped = calls.len().saturating_sub(SHOWN_TOOL_CALLS);
-    let rows = calls[skipped..].iter().map(|call| {
+    let rows = calls[skipped..].iter().enumerate().map(|(row, call)| {
         let group = ToolGroup::of(&call.name);
+        let running = matches!(call.status, ToolStatus::Running);
         let (label, label_color) = match call.status {
-            ToolStatus::Running => ("running", p.status(Status::Running)),
+            // The ring takes this color too. A running call stays neutral, a failure gets the hue.
+            ToolStatus::Running => ("running", p.text_muted),
             ToolStatus::Succeeded => ("done", p.text_muted),
             ToolStatus::Failed => ("failed", p.status(Status::Error)),
         };
@@ -109,7 +113,16 @@ pub fn tool_calls(p: Palette, calls: &[ToolCall]) -> Option<Div> {
                     .font_family(MONO)
                     .child(call.name.clone()),
             )
-            .child(div().text_xs().text_color(rgb(label_color)).child(label))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .text_xs()
+                    .text_color(rgb(label_color))
+                    .children(running.then(|| ring(("tool-ring", row), SM, label_color)))
+                    .child(label),
+            )
     });
     Some(
         card(p)

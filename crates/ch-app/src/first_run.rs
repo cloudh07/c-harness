@@ -15,13 +15,15 @@ use gpui_kit::{
 use self::checks::{Checks, Model, needs_recheck, row, rows_status, when_done};
 use crate::assets::{Icon, icon, status_glyph};
 use crate::preflight::{self, Outcome, Suggestion};
+use crate::ring::status_or_ring;
 use crate::session_view::OpenSettings;
 use crate::settings::Settings;
 use crate::widgets::{MONO, Tone, button, card, icon_text_button, muted, tip};
 
 const STEP_FADE: Duration = Duration::from_millis(200);
 const STEP_FLOOR: f32 = 0.25;
-const GLYPH: f32 = 16.0;
+/// The ring takes this slot while a check runs, so the two share a size.
+const GLYPH: f32 = ch_ui::ring::LG;
 
 /// The person picked a detected verify command.
 pub struct UseVerify(pub String);
@@ -203,7 +205,13 @@ impl FirstRunView {
                 .bg(rgb(if current { p.elevated } else { p.surface }))
                 .cursor_pointer()
                 .hover(move |s| s.bg(rgb(p.hover)))
-                .child(status_glyph(p, status, px(GLYPH)))
+                .child(status_or_ring(
+                    p,
+                    "ring",
+                    status,
+                    GLYPH,
+                    if current { p.text } else { p.text_muted },
+                ))
                 .child(
                     div()
                         .flex()

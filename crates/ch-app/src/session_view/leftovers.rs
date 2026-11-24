@@ -11,7 +11,7 @@ use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div,
 use super::SessionView;
 use super::resume::can_resume;
 use crate::view_model::age_label;
-use crate::widgets::{Tone, banner, button, card, eyebrow, muted};
+use crate::widgets::{Tone, banner, busy_button, button, card, eyebrow, muted};
 use crate::{driver, launch};
 
 type Discarding = Receiver<Result<Option<PathBuf>, String>>;
@@ -410,17 +410,22 @@ fn row_actions(p: Palette, row: &Row, resumable: bool, cx: &mut Context<SessionV
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.keep_leftover(&id, cx)))
     };
-    let (label, tone) = match (busy, row.confirming) {
-        (true, _) => ("Discarding", Tone::Plain),
-        (false, true) => ("Discard for good", Tone::Danger),
-        (false, false) => ("Discard", Tone::Plain),
+    let discard = format!("leftover-discard-{session}");
+    let second = if busy {
+        busy_button(p, discard, "Discarding", Tone::Plain)
+    } else {
+        let (label, tone) = if row.confirming {
+            ("Discard for good", Tone::Danger)
+        } else {
+            ("Discard", Tone::Plain)
+        };
+        let id = session.clone();
+        button(p, discard, label, tone, true).on_click(cx.listener(
+            move |this, event: &ClickEvent, _, cx| {
+                this.discard_leftover(&id, event.click_count() > 1, cx);
+            },
+        ))
     };
-    let id = session.clone();
-    let second = button(p, format!("leftover-discard-{session}"), label, tone, !busy).on_click(
-        cx.listener(move |this, event: &ClickEvent, _, cx| {
-            this.discard_leftover(&id, event.click_count() > 1, cx);
-        }),
-    );
     div()
         .flex()
         .flex_none()

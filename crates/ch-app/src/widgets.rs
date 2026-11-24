@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::assets::{Icon, icon};
+use crate::ring::ring;
 
 #[cfg(target_os = "windows")]
 pub const MONO: &str = "Consolas";
@@ -115,9 +116,9 @@ impl Tone {
     }
 }
 
-fn paint(p: Palette, base: Button, tone: Tone, enabled: bool) -> Button {
-    let fg = rgb(tone.foreground(p));
-    let base = match tone {
+/// The border, fill and text color of a button in `tone`.
+fn fill(p: Palette, base: Button, tone: Tone) -> Button {
+    match tone {
         Tone::Primary => base
             .border_1()
             .border_color(rgb(p.primary))
@@ -132,7 +133,11 @@ fn paint(p: Palette, base: Button, tone: Tone, enabled: bool) -> Button {
             .bg(rgb(p.elevated)),
         Tone::Ghost => base,
     }
-    .text_color(fg);
+    .text_color(rgb(tone.foreground(p)))
+}
+
+fn paint(p: Palette, base: Button, tone: Tone, enabled: bool) -> Button {
+    let base = fill(p, base, tone);
     if !enabled {
         return base.opacity(DISABLED_OPACITY);
     }
@@ -183,6 +188,28 @@ pub fn icon_text_button(
         .child(icon(glyph, px(ICON_SIZE - 2.0), tone.foreground(p)))
         .child(label.into());
     paint(p, base, tone, enabled)
+}
+
+/// A button whose action is in flight. The ring takes the icon's place and `label` says what
+/// is happening. It takes no clicks, and it keeps its full color: it is working, not
+/// unavailable.
+pub fn busy_button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tone: Tone,
+) -> Button {
+    let base = Button::new(id)
+        .disabled(true)
+        .gap(px(6.0))
+        .px(px(12.0))
+        .py(px(6.0))
+        .rounded_full()
+        .text_sm()
+        .font_weight(FontWeight::MEDIUM)
+        .child(ring("ring", ch_ui::ring::MD, tone.foreground(p)))
+        .child(label.into());
+    fill(p, base, tone)
 }
 
 /// A square button that shows only an icon. `label` is read by screen readers and shown as

@@ -2,11 +2,13 @@
 
 use ch_core::previous_turn;
 use ch_protocol::runner::{Checkpoint, CheckpointKind};
+use ch_ui::ring::SM;
 use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
 use super::{ROW_ICON, section};
 use crate::assets::{Icon, icon};
 use crate::driver;
+use crate::ring::in_flight;
 use crate::session_view::{Live, Phase, SessionView};
 use crate::view_model::age_label;
 use crate::widgets::{Tone, button, icon_button, muted};
@@ -34,7 +36,10 @@ impl SessionView {
             .collect();
         Some(
             section(p, "Checkpoints")
-                .children(busy(driver.restoring(), driver.saving_checkpoint()).map(|t| muted(p, t)))
+                .children(
+                    busy(driver.restoring(), driver.saving_checkpoint())
+                        .map(|text| in_flight(p, SM, text).text_xs()),
+                )
                 .children(session.checkpoints().is_empty().then(|| muted(p, EMPTY)))
                 .children(rows)
                 .children((hidden > 0).then(|| muted(p, format!("{hidden} older not shown."))))

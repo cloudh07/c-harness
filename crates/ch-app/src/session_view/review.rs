@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use ch_core::{Diff, Landing};
 use ch_protocol::runner::SecretScan;
+use ch_ui::ring::SM;
 use ch_ui::{Palette, Status};
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt, App, ClickEvent, Context, Div, InteractiveElement,
@@ -16,11 +17,12 @@ use gpui_kit::{
 
 use super::{Live, OpenSettings, SessionView};
 use crate::assets::{Icon, icon};
+use crate::ring::in_flight;
 use crate::view_model::{
     LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, branch_for, check_outcome, check_passed, checklist,
     diff_files, diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows,
 };
-use crate::widgets::{MONO, Tone, button, eyebrow, icon_text_button, muted};
+use crate::widgets::{MONO, Tone, busy_button, button, eyebrow, icon_text_button, muted};
 
 const PANEL_WIDTH: f32 = 288.0;
 const SHOWN_FILES: usize = 12;
@@ -175,15 +177,37 @@ impl SessionView {
             .failure()
             .filter(|failure| failure.stage == LAND_STAGE)
             .and_then(|failure| failure.secret_scan.as_ref());
-        let busy = if driver.landing() {
-            Some("Landing. The agent is stopped first, then the runner commits and pushes.")
+        let landing = driver.landing();
+        // One ring for each thing in flight: a land turns in its own button, and a stop the
+        // button did not start turns beside the line that names it.
+        let note = if landing {
+            Some(muted(
+                p,
+                "Landing. The agent is stopped first, then the runner commits and pushes.",
+            ))
         } else if driver.stopping() {
-            Some("Stopping the agent.")
+            Some(in_flight(p, SM, "Stopping the agent.").text_xs())
         } else if !driver.closed() && !driver.can_land() && driver.runner_block().is_none() {
             // The checklist can pass while the agent still works, so say why Land waits.
-            Some("Land is off until the session is ready for review.")
+            Some(muted(
+                p,
+                "Land is off until the session is ready for review.",
+            ))
         } else {
             None
+        };
+        let land = if landing {
+            busy_button(p, "land", "Landing", Tone::Primary)
+        } else {
+            icon_text_button(
+                p,
+                "land",
+                Icon::GitPullRequest,
+                "Land and open PR",
+                Tone::Primary,
+                can_land,
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.land(cx)))
         };
         let settings = (!self.settings.land_problems().is_empty()).then(|| {
             start(
@@ -196,20 +220,8 @@ impl SessionView {
             .children(settings)
             .children(refused.map(|scan| self.secret_findings(scan, can_land, cx)))
             .child(checklist::pr_preview(p, &list))
-            .child(
-                icon_text_button(
-                    p,
-                    "land",
-                    Icon::GitPullRequest,
-                    "Land and open PR",
-                    Tone::Primary,
-                    can_land,
-                )
-                .w_full()
-                .justify_center()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.land(cx))),
-            )
-            .children(busy.map(|text| muted(p, text)))
+            .child(land.w_full().justify_center())
+            .children(note)
     }
 
     /// What the secret scan found in a refused land: where each hit is and what it looks like,

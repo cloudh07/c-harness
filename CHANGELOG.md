@@ -229,6 +229,10 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: one loading ring for every wait (buttons, the setup check, the sidebar, the
+  header, review and the tool rows): a faint circle with one turning arc in the color of the text beside it. Rings
+  on screen together turn together, and with reduced motion the ring holds still. A developer
+  gallery (`--gallery`) shows the ring at each size beside the text it pairs with.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

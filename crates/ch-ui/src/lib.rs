@@ -11,6 +11,10 @@
 //! - a status or tool icon on its own [`TINT`] chip reaches 3:1, and text never sits on a chip;
 //! - the label on a primary button reaches 4.5:1 on its fill;
 //! - the brand mark's lanes step down in contrast from the outer arc in.
+//!
+//! [`ring`] holds the loading ring's sizes and motion.
+
+pub mod ring;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Theme {

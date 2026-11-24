@@ -6,18 +6,21 @@ mod assets;
 mod brand;
 mod driver;
 mod first_run;
+mod gallery;
 mod launch;
 mod ledger;
 mod link;
 mod outbound_view;
 mod panels;
 mod preflight;
+mod ring;
 mod session_view;
 mod settings;
 mod settings_view;
 mod view_model;
 mod widgets;
 
+use ch_ui::ring::MD;
 use ch_ui::{DARK, LIGHT, Palette, Status};
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder;
@@ -29,6 +32,7 @@ use gpui_kit::{
 
 use crate::assets::{Icon, icon, status_glyph};
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
+use crate::ring::ring;
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
 use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView};
@@ -67,6 +71,14 @@ fn main() {
             }
         });
         cx.on_window_closed(|cx, _| cx.quit()).detach();
+
+        if std::env::args().any(|arg| arg == gallery::FLAG) {
+            if let Err(err) = gallery::open(cx) {
+                eprintln!("c-harness: could not open the gallery: {err:#}");
+                cx.quit();
+            }
+            return;
+        }
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(1280.0), px(800.0)), cx)),
@@ -327,11 +339,17 @@ impl Shell {
                 } else {
                     (p.text_muted, p.text_faint)
                 };
+                // The ring is for work in flight, so an empty group keeps its glyph.
+                let mark = if *status == Status::Running && count > 0 {
+                    ring("ring", MD, text).into_any_element()
+                } else {
+                    status_glyph(p, *status, px(ROW_ICON)).into_any_element()
+                };
                 self.nav_row(label, on_session && current == Some(slot))
                     .on_click(
                         cx.listener(|shell, _: &ClickEvent, _, cx| shell.show(Screen::Session, cx)),
                     )
-                    .child(status_glyph(p, *status, px(ROW_ICON)))
+                    .child(mark)
                     .child(div().flex_1().text_color(rgb(text)).child(*label))
                     .child(
                         div()

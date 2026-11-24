@@ -8,8 +8,8 @@ use gpui_kit::base::SelectableText;
 use gpui_kit::{Context, Div, FontWeight, ParentElement, SharedString, Styled, div, px, rgb};
 
 use super::GLYPH;
-use crate::assets::status_glyph;
 use crate::preflight::{self, Check, Engine, Outcome};
+use crate::ring::status_or_ring;
 use crate::settings::Settings;
 use crate::widgets::muted;
 
@@ -223,11 +223,14 @@ pub fn row(p: Palette, id: &'static str, name: &'static str, outcome: Option<&Ou
         .gap_3()
         .items_start()
         .py_2()
-        .child(
-            div()
-                .pt(px(2.0))
-                .child(status_glyph(p, outcome_status(outcome), px(GLYPH))),
-        )
+        .child(div().pt(px(2.0)).child(status_or_ring(
+            p,
+            // The fix text below takes `id` itself, so the ring gets its own.
+            SharedString::from(format!("{id}-ring")),
+            outcome_status(outcome),
+            GLYPH,
+            p.text,
+        )))
         .child(
             div()
                 .flex()

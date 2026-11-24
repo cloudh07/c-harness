@@ -2,6 +2,7 @@
 //! along the way.
 
 use ch_core::SessionState;
+use ch_ui::ring::MD;
 use ch_ui::{Palette, Status};
 use gpui_kit::base::SelectableText;
 use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, px, rgb};
@@ -10,6 +11,7 @@ use super::{CONTENT_WIDTH, Live, OpenSettings, Phase, SessionView, list};
 use crate::assets::{Icon, icon};
 use crate::brand;
 use crate::panels;
+use crate::ring::in_flight;
 use crate::view_model::{EMPTY_RUN_NOTE, last_chars};
 use crate::widgets::{Tone, banner, button, card, muted};
 
@@ -258,18 +260,7 @@ fn bubble(p: Palette, prompt: &str) -> Div {
 }
 
 fn working(p: Palette, text: &'static str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .text_sm()
-        .text_color(rgb(p.text_muted))
-        .child(icon(
-            Icon::LoaderCircle,
-            px(INLINE_ICON),
-            p.status(Status::Running),
-        ))
-        .child(text)
+    in_flight(p, MD, text).text_sm()
 }
 
 #[cfg(test)]
