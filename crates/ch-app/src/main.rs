@@ -5,6 +5,7 @@ mod approval_card;
 mod assets;
 mod brand;
 mod button_look;
+mod cells;
 mod driver;
 mod first_run;
 mod gallery;
@@ -21,7 +22,7 @@ mod settings_view;
 mod view_model;
 mod widgets;
 
-use ch_ui::ring::MD;
+use ch_ui::cells::State;
 use ch_ui::{DARK, LIGHT, Palette, Status};
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder;
@@ -33,7 +34,6 @@ use gpui_kit::{
 
 use crate::assets::{Icon, icon, status_glyph};
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
-use crate::ring::ring;
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
 use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView};
@@ -340,9 +340,17 @@ impl Shell {
                 } else {
                     (p.text_muted, p.text_faint)
                 };
-                // The ring is for work in flight, so an empty group keeps its glyph.
+                // A group with a session at work shows the agent working, as the nine-cell mark;
+                // the ring is kept for loading. An empty group keeps its glyph.
                 let mark = if *status == Status::Running && count > 0 {
-                    ring("ring", MD, text).into_any_element()
+                    cells::mark(
+                        "working",
+                        &p,
+                        State::Working,
+                        ch_ui::cells::ROW,
+                        ROW_ICON,
+                        cx.reduce_motion(),
+                    )
                 } else {
                     status_glyph(p, *status, px(ROW_ICON)).into_any_element()
                 };

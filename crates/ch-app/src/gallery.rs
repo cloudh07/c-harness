@@ -7,19 +7,22 @@
 //! writes that to the path as it runs and when the window closes. See [`trace`].
 //!
 //! With `--gallery-page=buttons` it shows the button page instead, [`buttons`]: every tone in
-//! every state, the sizes, and the callouts.
+//! every state, the sizes, and the callouts. With `--gallery-page=cells` it shows the nine-cell
+//! mark, [`cells`]: every state in every size.
 
 mod buttons;
+mod cells;
 mod lab;
 mod trace;
 
 use std::path::PathBuf;
 
 use ch_ui::ring::{LG, MD, SM};
-use ch_ui::{DARK, LIGHT, Palette};
+use ch_ui::{DARK, LIGHT, Palette, tokens};
 use gpui_kit::{
     App, AppContext, Context, Div, InteractiveElement, IntoElement, ParentElement, Render, Result,
-    Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, rgb, size,
+    SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds, WindowOptions, div, px,
+    rgb, size,
 };
 
 use crate::assets::Icon;
@@ -31,7 +34,7 @@ use trace::Recorder;
 pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
-/// Beside [`FLAG`], picks the page: `rings`, the default, or `buttons`.
+/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons` or `cells`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 
 const WIDTH: f32 = 1366.0;
@@ -44,6 +47,7 @@ const NARROW: f32 = 288.0;
 enum Page {
     Rings,
     Buttons,
+    Cells,
 }
 
 impl Page {
@@ -59,8 +63,9 @@ impl Page {
         match name.as_str() {
             "rings" => Ok(Page::Rings),
             "buttons" => Ok(Page::Buttons),
+            "cells" => Ok(Page::Cells),
             other => Err(format!(
-                "no gallery page is called \"{other}\"; the pages are rings and buttons"
+                "no gallery page is called \"{other}\"; the pages are rings, buttons and cells"
             )),
         }
     }
@@ -118,7 +123,7 @@ struct Gallery {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let window = div().flex().size_full().text_sm();
         match (&self.trace, self.page) {
             (Some(trace), _) => window.child(bench(LIGHT, trace.clone(), trace.drawn())),
@@ -128,8 +133,29 @@ impl Render for Gallery {
             (None, Page::Buttons) => window
                 .child(buttons::column("light", LIGHT))
                 .child(buttons::column("dark", DARK)),
+            (None, Page::Cells) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(cells::column("light", LIGHT, reduce_motion))
+                    .child(cells::column("dark", DARK, reduce_motion))
+            }
         }
     }
+}
+
+/// A small faint name over or beside a specimen.
+fn caption(p: Palette, text: impl Into<SharedString>) -> Div {
+    let style = tokens::text::CAPTION;
+    div()
+        .text_size(px(style.size))
+        .line_height(px(style.line))
+        .text_color(rgb(p.text_faint))
+        .child(text.into())
+}
+
+/// A column `width` px wide holding one specimen, so specimens line up.
+fn cell(width: f32, child: impl IntoElement) -> Div {
+    div().w(px(width)).flex().items_center().child(child)
 }
 
 /// One theme's share of the window, with nothing in it yet.
@@ -260,12 +286,16 @@ mod tests {
             Page::from_args(args(&["--gallery-page=rings"])),
             Ok(Page::Rings)
         );
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=cells"])),
+            Ok(Page::Cells)
+        );
     }
 
     #[test]
     fn an_unknown_page_is_an_error_that_names_the_pages() {
         let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
         assert!(err.contains("\"button\""), "{err}");
-        assert!(err.contains("rings and buttons"), "{err}");
+        assert!(err.contains("rings, buttons and cells"), "{err}");
     }
 }

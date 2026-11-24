@@ -16,9 +16,11 @@
 //! - the composer's focus border reaches 3:1, since it has no ring;
 //! - the brand mark's lanes step down in contrast from the outer arc in.
 //!
-//! [`ring`] holds the loading ring's sizes and motion; [`tokens`] holds type, spacing, radii,
-//! heights, layout widths, focus and motion.
+//! [`cells`] holds the nine-cell mark's states, sizes and orbit; [`ring`] holds the loading ring's
+//! sizes and motion; [`tokens`] holds type, spacing, radii, heights, layout widths, focus and
+//! motion.
 
+pub mod cells;
 pub mod ring;
 pub mod tokens;
 
@@ -90,7 +92,7 @@ pub const TINT: f32 = 0.14;
 const PRIMARY_HOVER_MIX: f32 = 0.86;
 const PRIMARY_PRESSED_MIX: f32 = 0.72;
 /// An unlit cell of the nine-cell mark: text at this strength over the background.
-const CELL_OFF_MIX: f32 = 0.10;
+const CELL_OFF_MIX: f32 = cells::OFF_ALPHA;
 
 const DARK_TEXT: u32 = 0xEDEDF0;
 const DARK_MUTED: u32 = 0xA1A1AA;

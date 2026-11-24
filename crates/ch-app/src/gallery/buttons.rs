@@ -4,9 +4,9 @@
 //! state, so a still capture shows hover, press and focus.
 
 use ch_ui::{Palette, tokens};
-use gpui_kit::{Div, IntoElement, ParentElement, Stateful, Styled, div, px, rgb};
+use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px};
 
-use super::side;
+use super::{caption, cell, side};
 use crate::assets::Icon;
 use crate::button_look::{Shown, Tone};
 use crate::widgets::{banner, eyebrow, sized_button, sized_icon_button, specimen};
@@ -43,19 +43,6 @@ pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
         .child(sizes(p))
         .child(eyebrow(p, "Callouts"))
         .child(callouts(p))
-}
-
-fn caption(p: Palette, text: &'static str) -> Div {
-    let style = tokens::text::CAPTION;
-    div()
-        .text_size(px(style.size))
-        .line_height(px(style.line))
-        .text_color(rgb(p.text_faint))
-        .child(text)
-}
-
-fn cell(width: f32, child: impl IntoElement) -> Div {
-    div().w(px(width)).flex().items_center().child(child)
 }
 
 fn matrix(p: Palette) -> Div {

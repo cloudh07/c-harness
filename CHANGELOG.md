@@ -245,6 +245,10 @@ Notable changes to C-Harness. The format follows
   accent, 2 px outside the edge. Notices are now callouts on the surface color with an info or
   warning icon, instead of a colored stripe down the left side. The developer gallery's
   `--gallery-page=buttons` shows every tone in every state, the sizes and the callouts.
+- `ch-app`: a running session's row in the sidebar shows the nine-cell mark at work (one cell
+  going round the edge of a 3 by 3 grid) instead of the loading ring, which now stays for plain
+  loading. With reduced motion the mark rests as a still comet. The developer gallery's
+  `--gallery-page=cells` shows every nine-cell state in every size.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the
