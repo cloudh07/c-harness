@@ -4,6 +4,7 @@
 mod approval_card;
 mod assets;
 mod brand;
+mod button_look;
 mod driver;
 mod first_run;
 mod gallery;

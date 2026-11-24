@@ -5,7 +5,11 @@
 //! four ways, to find out why it reads as stutter. Nothing else is drawn then, so the rest of the
 //! gallery adds no cost to a frame. The bench records how evenly one of its rings was laid out and
 //! writes that to the path as it runs and when the window closes. See [`trace`].
+//!
+//! With `--gallery-page=buttons` it shows the button page instead, [`buttons`]: every tone in
+//! every state, the sizes, and the callouts.
 
+mod buttons;
 mod lab;
 mod trace;
 
@@ -27,14 +31,44 @@ use trace::Recorder;
 pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
+/// Beside [`FLAG`], picks the page: `rings`, the default, or `buttons`.
+const PAGE_PREFIX: &str = "--gallery-page=";
 
 const WIDTH: f32 = 1366.0;
 const HEIGHT: f32 = 768.0;
 /// As wide as the review panel, where a line that names work in flight wraps.
 const NARROW: f32 = 288.0;
 
+/// What the gallery window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Rings,
+    Buttons,
+}
+
+impl Page {
+    /// Reads [`PAGE_PREFIX`] from the command line. No page named means the rings; a name the
+    /// gallery does not know is an error, so a typo is not mistaken for the default page.
+    fn from_args(args: impl IntoIterator<Item = String>) -> std::result::Result<Self, String> {
+        let Some(name) = args
+            .into_iter()
+            .find_map(|arg| arg.strip_prefix(PAGE_PREFIX).map(str::to_owned))
+        else {
+            return Ok(Page::Rings);
+        };
+        match name.as_str() {
+            "rings" => Ok(Page::Rings),
+            "buttons" => Ok(Page::Buttons),
+            other => Err(format!(
+                "no gallery page is called \"{other}\"; the pages are rings and buttons"
+            )),
+        }
+    }
+}
+
 /// Opens the gallery window. The caller skips the app's own window.
 pub fn open(cx: &mut App) -> Result<()> {
+    let page = Page::from_args(std::env::args()).map_err(std::io::Error::other)?;
     if std::env::args().any(|arg| arg == REDUCE_MOTION_FLAG) {
         cx.set_reduce_motion(true);
     }
@@ -47,7 +81,10 @@ pub fn open(cx: &mut App) -> Result<()> {
         }),
         ..Default::default()
     };
-    gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| Gallery { trace })).map(drop)
+    gpui_kit::open_window(options, cx, move |_, cx| {
+        cx.new(|_| Gallery { trace, page })
+    })
+    .map(drop)
 }
 
 /// Starts a record that is written to `path` while the bench runs and when the gallery closes.
@@ -77,16 +114,20 @@ struct Gallery {
     /// The record the test bench fills. When the command line asked for one, the bench is shown
     /// in place of the gallery.
     trace: Option<Recorder>,
+    page: Page,
 }
 
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let page = div().flex().size_full().text_sm();
-        match &self.trace {
-            Some(trace) => page.child(bench(LIGHT, trace.clone(), trace.drawn())),
-            None => page
+        let window = div().flex().size_full().text_sm();
+        match (&self.trace, self.page) {
+            (Some(trace), _) => window.child(bench(LIGHT, trace.clone(), trace.drawn())),
+            (None, Page::Rings) => window
                 .child(column("light", LIGHT))
                 .child(column("dark", DARK)),
+            (None, Page::Buttons) => window
+                .child(buttons::column("light", LIGHT))
+                .child(buttons::column("dark", DARK)),
         }
     }
 }
@@ -194,4 +235,37 @@ fn stills(p: Palette) -> Div {
             still(LG, p.text),
             div().child("The first frame, held."),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| (*arg).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_rings_show_when_no_page_is_named() {
+        assert_eq!(Page::from_args(args(&["c-harness", FLAG])), Ok(Page::Rings));
+    }
+
+    #[test]
+    fn a_page_is_picked_by_its_name() {
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=buttons"])),
+            Ok(Page::Buttons)
+        );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=rings"])),
+            Ok(Page::Rings)
+        );
+    }
+
+    #[test]
+    fn an_unknown_page_is_an_error_that_names_the_pages() {
+        let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
+        assert!(err.contains("\"button\""), "{err}");
+        assert!(err.contains("rings and buttons"), "{err}");
+    }
 }

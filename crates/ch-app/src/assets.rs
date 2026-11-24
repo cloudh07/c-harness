@@ -59,6 +59,7 @@ icons! {
     GitCommit => "git-commit-horizontal",
     GitPullRequest => "git-pull-request",
     Globe => "globe",
+    Info => "info",
     ListChecks => "list-checks",
     LoaderCircle => "loader-circle",
     Monitor => "monitor",
@@ -73,6 +74,7 @@ icons! {
     Square => "square",
     SquareTerminal => "square-terminal",
     Sun => "sun",
+    TriangleAlert => "triangle-alert",
     X => "x",
 }
 
