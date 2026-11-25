@@ -40,6 +40,20 @@ pub fn status_mark(state: SessionState) -> StatusMark {
     }
 }
 
+/// The mark a session row leads with. A running session shows the moving Working cells, so the
+/// ring is kept for what is only starting; every other state is marked as the chip marks it.
+pub fn row_mark(state: SessionState) -> StatusMark {
+    match state {
+        SessionState::Running => StatusMark::Cells(State::Working),
+        SessionState::Idle
+        | SessionState::Starting
+        | SessionState::NeedsYou
+        | SessionState::NeedsReview
+        | SessionState::Landed
+        | SessionState::Failed => status_mark(state),
+    }
+}
+
 /// The chip's word. Shorter than [`super::state_label`], which the session header uses.
 pub fn status_word(state: SessionState) -> &'static str {
     match state {
@@ -121,6 +135,20 @@ mod tests {
                 StatusMark::Cells(State::Failed),
             ]
         );
+    }
+
+    #[test]
+    fn a_running_row_shows_the_working_cells_and_the_rest_match_the_chip() {
+        assert_eq!(
+            row_mark(SessionState::Running),
+            StatusMark::Cells(State::Working)
+        );
+        assert_eq!(row_mark(SessionState::Starting), StatusMark::Ring);
+        for state in SESSION_STATES {
+            if state != SessionState::Running {
+                assert_eq!(row_mark(state), status_mark(state), "{state:?}");
+            }
+        }
     }
 
     #[test]

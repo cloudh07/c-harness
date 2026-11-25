@@ -35,7 +35,7 @@ const SKELETON_ROW_GAP: f32 = 14.0;
 const SKELETON_PAD_Y: f32 = 10.0;
 
 /// Digits of equal width, so a number that changes does not shift the words after it.
-fn tabular() -> FontFeatures {
+pub(crate) fn tabular() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
@@ -88,7 +88,18 @@ pub fn status_lead(
     state: SessionState,
     reduce_motion: bool,
 ) -> AnyElement {
-    match status_mark(state) {
+    lead(id, p, status_mark(state), reduce_motion)
+}
+
+/// `mark_shown` as it leads a word: nine cells in the row size, or the 12 px muted ring. The
+/// ring holds still when motion is reduced.
+pub fn lead(
+    id: impl Into<ElementId>,
+    p: Palette,
+    mark_shown: StatusMark,
+    reduce_motion: bool,
+) -> AnyElement {
+    match mark_shown {
         StatusMark::Cells(cell_state) => mark(
             id,
             &p,

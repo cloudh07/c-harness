@@ -17,7 +17,7 @@ pub use land::{
     pr_link_allowed,
 };
 pub use place::{Place, Sandbox, elide_middle};
-pub use status::{SESSION_STATES, StatusMark, status_color, status_mark, status_word};
+pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 
 /// About what fits in the session header next to its buttons.
 const TITLE_LIMIT: usize = 80;

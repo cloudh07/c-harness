@@ -20,12 +20,15 @@
 //! meters, callouts, the chip for what waits for the core, the board's icons and the small mark.
 //! With `--gallery-page=colors` it shows the colour system, [`colors`]: the neutral ramp, the
 //! three hues, where each role may and may not appear, and the session states in one line.
+//! With `--gallery-page=rows` it shows the session row, [`rows`]: the board's row in every
+//! session state and every look, and a list that can be clicked to watch the selection glide.
 
 mod buttons;
 mod cells;
 mod colors;
 mod lab;
 mod parts;
+mod rows;
 mod states;
 mod trace;
 
@@ -50,8 +53,8 @@ use trace::Recorder;
 pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
-/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`
-/// or `colors`.
+/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
+/// `colors` or `rows`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -76,6 +79,7 @@ enum Page {
     States,
     Parts,
     Colors,
+    Rows,
 }
 
 impl Page {
@@ -95,9 +99,10 @@ impl Page {
             "states" => Ok(Page::States),
             "parts" => Ok(Page::Parts),
             "colors" => Ok(Page::Colors),
+            "rows" => Ok(Page::Rows),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts and colors"
+                 states, parts, colors and rows"
             )),
         }
     }
@@ -143,12 +148,14 @@ pub fn open(cx: &mut App) -> Result<()> {
                 })
             });
             let morph = [LIGHT, DARK].map(|p| cx.new(|cx| cells::StateMorph::new(p, cx)));
+            let rows = [LIGHT, DARK].map(|p| cx.new(|_| rows::LiveList::new(p)));
             Gallery {
                 trace,
                 page,
                 live,
                 copy,
                 morph,
+                rows,
             }
         })
     })
@@ -190,6 +197,9 @@ struct Gallery {
     /// The state morph specimen in each theme, light then dark, for the cells page. Its clock
     /// only redraws it, so it costs a window that does not show it nothing but a timer.
     morph: [Entity<cells::StateMorph>; 2],
+    /// A list of session rows in each theme, light then dark, that can be clicked on the row
+    /// page.
+    rows: [Entity<rows::LiveList>; 2],
 }
 
 impl Render for Gallery {
@@ -228,6 +238,13 @@ impl Render for Gallery {
                 window
                     .child(states::column("light", LIGHT, light, reduce_motion))
                     .child(states::column("dark", DARK, dark, reduce_motion))
+            }
+            (None, Page::Rows) => {
+                let reduce_motion = cx.reduce_motion();
+                let [light, dark] = self.rows.clone().map(AnyView::from);
+                window
+                    .child(rows::column("light", LIGHT, light, reduce_motion))
+                    .child(rows::column("dark", DARK, dark, reduce_motion))
             }
         }
     }
@@ -443,6 +460,10 @@ mod tests {
             Page::from_args(args(&["--gallery-page=colors"])),
             Ok(Page::Colors)
         );
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=rows"])),
+            Ok(Page::Rows)
+        );
     }
 
     #[test]
@@ -450,7 +471,7 @@ mod tests {
         let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
         assert!(err.contains("\"button\""), "{err}");
         assert!(
-            err.contains("rings, buttons, cells, states, parts and colors"),
+            err.contains("rings, buttons, cells, states, parts, colors and rows"),
             "{err}"
         );
     }

@@ -293,6 +293,15 @@ Notable changes to C-Harness. The format follows
   part way through another, or while the mark moves, does not jump. A mark shows its first state
   at once, and with reduced motion every change is instant. The gallery's cells page shows one
   48 px mark going through the states every 1.8 seconds; with reduced motion it stays on Idle.
+- `ch-app`: a session row as the board draws it: the state's mark, a title, a faint second line
+  and a time in figures of equal width, 44 px tall with the second line and 32 px without. A
+  running session's row shows the moving Working cells; the ring stays for a session that is
+  starting, and on the status chip. Hover is a flat fill that comes at once. The selected row is
+  marked by one neutral band behind the list that glides to the row picked in 180 ms, or jumps
+  there with reduced motion, and its second line turns muted so it still reads on the band.
+  Keyboard focus is a 2 px ring inside the row's edge; Enter and Space pick the row. The
+  gallery's `--gallery-page=rows` shows the board's ten row specimens and a list to click. No
+  screen uses the row yet.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the
