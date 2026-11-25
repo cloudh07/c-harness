@@ -5,7 +5,7 @@
 
 use ch_ui::Palette;
 use ch_ui::cell_row::{Risk, Step, strip};
-use ch_ui::cells::{BAR, ROW, SIZES, Size, State};
+use ch_ui::cells::{BAR, ROW, SIZES, STRIP, Size, State};
 use ch_ui::tokens;
 use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px, rgb};
 
@@ -24,9 +24,27 @@ const STILLS_GAP: f32 = 20.0;
 const ROWS_GAP: f32 = 24.0;
 /// A mark and its name in the stills, from the board.
 const STILL_LABEL_GAP: f32 = 6.0;
+/// The board's alphabet: 20 px between lines when it wraps, 28 px across, 10 px between a mark
+/// and its name.
+const ALPHABET_GAP_X: f32 = 28.0;
+const ALPHABET_GAP_Y: f32 = 20.0;
+const ALPHABET_LABEL_GAP: f32 = 10.0;
+/// The seven states the board's alphabet shows. Writing is the agent's own activity in the
+/// thread, not a state a session rests in, so the alphabet leaves it out.
+const ALPHABET: [State; 7] = [
+    State::Idle,
+    State::Waiting,
+    State::Working,
+    State::NeedsYou,
+    State::Review,
+    State::Landed,
+    State::Failed,
+];
 
 pub(super) fn column(id: &'static str, p: Palette, reduce_motion: bool) -> Stateful<Div> {
     side(id, p)
+        .child(eyebrow(p, "Alphabet"))
+        .child(alphabet(p, reduce_motion))
         .child(eyebrow(p, "States"))
         .child(matrix(p, reduce_motion))
         .child(eyebrow(p, "Motion reduced"))
@@ -35,6 +53,34 @@ pub(super) fn column(id: &'static str, p: Palette, reduce_motion: bool) -> State
         .child(rows(p, reduce_motion))
         .child(eyebrow(p, "Cells in a row"))
         .child(lines(p, reduce_motion))
+}
+
+/// The board's alphabet, as its header sets it: each state's mark at 32 px over its name.
+fn alphabet(p: Palette, reduce_motion: bool) -> Div {
+    let style = tokens::text::META;
+    ALPHABET.into_iter().fold(
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_x(px(ALPHABET_GAP_X))
+            .gap_y(px(ALPHABET_GAP_Y))
+            .py_1()
+            .text_size(px(style.size))
+            .line_height(px(style.line))
+            .text_color(rgb(p.text_muted)),
+        |line, state| {
+            let id = ("alphabet", state as usize);
+            line.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(ALPHABET_LABEL_GAP))
+                    .child(mark(id, &p, state, STRIP, STRIP.side(), reduce_motion))
+                    .child(state.label()),
+            )
+        },
+    )
 }
 
 /// One row per state and one column per size.
@@ -162,4 +208,20 @@ fn lines(p: Palette, reduce_motion: bool) -> Div {
             "4 steps, one running",
             reduce_motion,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use ch_ui::cells::State;
+
+    use super::ALPHABET;
+
+    #[test]
+    fn the_alphabet_is_every_state_but_writing_in_order() {
+        let expected: Vec<State> = State::ALL
+            .into_iter()
+            .filter(|&state| state != State::Writing)
+            .collect();
+        assert_eq!(ALPHABET.to_vec(), expected);
+    }
 }
