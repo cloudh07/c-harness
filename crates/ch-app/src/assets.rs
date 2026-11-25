@@ -93,13 +93,11 @@ icons! {
         ListChecks => "list-checks",
         LoaderCircle => "loader-circle",
         Monitor => "monitor",
-        Moon => "moon",
         PanelRight => "panel-right",
         Plug => "plug",
         ShieldAlert => "shield-alert",
         ShieldCheck => "shield-check",
         Sparkles => "sparkles",
-        Sun => "sun",
     }
 }
 

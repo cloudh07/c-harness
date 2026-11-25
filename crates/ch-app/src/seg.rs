@@ -19,7 +19,7 @@ use ch_ui::ring::SM;
 use ch_ui::tokens::{self, motion};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Bounds, BoxShadow, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight,
+    Bounds, BoxShadow, ClickEvent, Context, Div, ElementId, EventEmitter, FocusHandle, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
@@ -204,6 +204,15 @@ pub fn specimen(
         .child(row)
 }
 
+/// Emitted when a click or an arrow key picks another choice, with that choice's index.
+pub struct Picked(pub usize);
+
+/// Where a control asked to start on `index` starts: the last choice when `index` is past the
+/// end, and the first when there are none.
+fn first_pick(index: usize, len: usize) -> usize {
+    index.min(len.saturating_sub(1))
+}
+
 /// A segmented control that can be used: it answers clicks and the arrow keys, and its thumb
 /// slides to the new pick.
 pub struct Segmented {
@@ -239,6 +248,17 @@ impl Segmented {
         }
     }
 
+    /// Starts with `index` picked instead of the first choice; past the end picks the last.
+    pub fn picking(mut self, index: usize) -> Self {
+        self.picked = first_pick(index, self.choices.len());
+        self
+    }
+
+    pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
+        self.palette = palette;
+        cx.notify();
+    }
+
     /// Picks `index` and moves focus to it. The thumb slides there from wherever it is now,
     /// unless motion is reduced or the row has not been laid out yet.
     fn pick(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -253,6 +273,7 @@ impl Segmented {
             started: now,
         });
         self.picked = index;
+        cx.emit(Picked(index));
         cx.notify();
     }
 
@@ -299,6 +320,8 @@ impl Segmented {
             })
     }
 }
+
+impl EventEmitter<Picked> for Segmented {}
 
 impl Render for Segmented {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -371,6 +394,13 @@ mod tests {
         assert_eq!(step(0, 0, Dir::On), None);
         assert_eq!(step(0, 1, Dir::On), Some(0));
         assert_eq!(step(0, 1, Dir::Back), Some(0));
+    }
+
+    #[test]
+    fn a_first_pick_past_the_end_starts_on_the_last_choice() {
+        assert_eq!(first_pick(1, 3), 1);
+        assert_eq!(first_pick(9, 3), 2);
+        assert_eq!(first_pick(4, 0), 0);
     }
 
     #[test]

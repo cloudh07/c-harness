@@ -262,7 +262,7 @@ Notable changes to C-Harness. The format follows
   keys move the pick and wrap at both ends, and keyboard focus rings the thumb. `ch-ui` gains
   the shadow tokens for the thumb and for raised surfaces in both themes. The developer
   gallery's `--gallery-page=states` holds the control in every state and has one in each theme
-  to try. No screen uses it yet.
+  to try. The theme switch in Settings uses it.
 - `ch-app`: a prompt chip, the one chip that can be pressed: a hairline box taller than a label
   chip, with muted words that brighten under the pointer. While its prompt loads it shows the
   ring before the words. A status chip shows a session's state as its nine-cell mark and one
@@ -302,6 +302,9 @@ Notable changes to C-Harness. The format follows
   Keyboard focus is a 2 px ring inside the row's edge; Enter and Space pick the row. The
   gallery's `--gallery-page=rows` shows the board's ten row specimens and a list to click. No
   screen uses the row yet.
+- `ch-app`: the theme switch moved from the bottom of the sidebar to a new Appearance section in
+  Settings, as a segmented control with the words Match system, Light and Dark instead of three
+  icons. A pick applies and saves at once, without Save, as before.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

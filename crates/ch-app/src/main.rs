@@ -28,7 +28,6 @@ mod widgets;
 
 use ch_ui::cells::State;
 use ch_ui::{DARK, LIGHT, Palette, Status};
-use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AppContext, ClickEvent, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
@@ -40,7 +39,7 @@ use crate::assets::{Icon, icon, status_glyph};
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
-use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView};
+use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView, ThemeChanged};
 use crate::view_model::{inbox_counts, inbox_slot};
 use crate::widgets::{Tone, eyebrow, icon_text_button, sync_theme, tip};
 
@@ -54,12 +53,6 @@ const INBOX: [(&str, Status); 4] = [
     ("Running", Status::Running),
     ("Needs review", Status::Review),
     ("Landed", Status::Done),
-];
-
-const THEMES: [(ThemePref, Icon, &str); 3] = [
-    (ThemePref::System, Icon::Monitor, "Match system"),
-    (ThemePref::Light, Icon::Sun, "Light"),
-    (ThemePref::Dark, Icon::Moon, "Dark"),
 ];
 
 fn main() {
@@ -205,6 +198,13 @@ impl Shell {
                     shell.open_setup(window, cx);
                 },
             ),
+            cx.subscribe_in(
+                &settings,
+                window,
+                |shell, _, _: &ThemeChanged, window, cx| {
+                    shell.apply_theme(window, cx);
+                },
+            ),
             cx.subscribe(&session, |shell, _, _: &OpenSettings, cx| {
                 shell.show(Screen::Settings, cx);
             }),
@@ -291,12 +291,6 @@ impl Shell {
             view.update(cx, |view, cx| view.set_palette(palette, cx));
         }
         window.refresh();
-    }
-
-    fn set_theme(&mut self, theme: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings
-            .update(cx, |view, cx| view.set_theme(theme, cx));
-        self.apply_theme(window, cx);
     }
 
     /// Any move clears the way back to setup; opening Settings from a step sets it after.
@@ -391,41 +385,6 @@ impl Shell {
             })
     }
 
-    fn theme_switch(&self, cx: &Context<Self>) -> Div {
-        let p = self.palette;
-        let current = self.settings.read(cx).theme();
-        let segments = THEMES.iter().map(|&(pref, glyph, label)| {
-            let on = pref == current;
-            Button::new(label)
-                .flex_1()
-                .h(px(26.0))
-                .rounded_md()
-                .selected(on)
-                .accessibility_label(format!("Theme: {label}"))
-                .tooltip(tip(p, label))
-                .cursor_pointer()
-                .when(on, |b| b.bg(rgb(p.hover)))
-                .hover(|s| s.bg(rgb(p.hover)))
-                .child(icon(
-                    glyph,
-                    px(ROW_ICON),
-                    if on { p.text } else { p.text_muted },
-                ))
-                .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| {
-                    shell.set_theme(pref, window, cx);
-                }))
-        });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .p(px(2.0))
-            .rounded_lg()
-            .border_1()
-            .border_color(rgb(p.border))
-            .children(segments)
-    }
-
     fn sidebar(&self, cx: &Context<Self>) -> Div {
         let p = self.palette;
         let (can_start, live) = {
@@ -470,7 +429,6 @@ impl Shell {
             .children(self.inbox(cx))
             .child(div().flex_1())
             .child(self.settings_row(cx))
-            .child(div().pt_2().child(self.theme_switch(cx)))
     }
 }
 

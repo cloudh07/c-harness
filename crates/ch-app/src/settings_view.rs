@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 
 use crate::assets::{Icon, provider_logo};
+use crate::seg::{Picked, Segmented};
 use crate::settings::{self, ApprovalMode, Location, Settings, ThemePref};
 use crate::view_model::{cap_text, parse_cap, parse_port};
 use crate::widgets::{Tone, banner, button, field, icon_text_button, muted, section};
@@ -31,6 +32,25 @@ pub struct SettingsSaved(pub Settings);
 
 /// Asks for the first-run steps again.
 pub struct ReopenSetup;
+
+/// The theme switch picked a theme; it is saved unless the settings file failed to load, and
+/// the window repaints in it either way.
+pub struct ThemeChanged;
+
+/// The theme switch's choices, in the order it shows them.
+const THEMES: [(ThemePref, &str); 3] = [
+    (ThemePref::System, "Match system"),
+    (ThemePref::Light, "Light"),
+    (ThemePref::Dark, "Dark"),
+];
+
+/// Where `theme` sits on the switch.
+fn theme_index(theme: ThemePref) -> usize {
+    THEMES
+        .iter()
+        .position(|&(choice, _)| choice == theme)
+        .unwrap_or(0)
+}
 
 struct Fields {
     repo: Entity<InputState>,
@@ -191,11 +211,13 @@ pub struct SettingsView {
     scroll: ScrollHandle,
     detect: Detect,
     detect_round: u64,
+    theme_switch: Entity<Segmented>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SettingsSaved> for SettingsView {}
 impl EventEmitter<ReopenSetup> for SettingsView {}
+impl EventEmitter<ThemeChanged> for SettingsView {}
 
 impl SettingsView {
     pub fn new(
@@ -206,11 +228,27 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Self {
         let fields = Fields::new(&saved, window, cx);
-        let subscriptions = fields
+        let theme_switch = cx.new(|cx| {
+            Segmented::new(
+                "theme",
+                "Theme",
+                THEMES.map(|(_, label)| label),
+                palette,
+                cx,
+            )
+            .picking(theme_index(saved.theme))
+        });
+        let mut subscriptions: Vec<Subscription> = fields
             .all()
             .into_iter()
             .map(|input| cx.subscribe_in(input, window, Self::on_input))
             .collect();
+        subscriptions.push(cx.subscribe(&theme_switch, |this, _, event: &Picked, cx| {
+            if let Some(&(theme, _)) = THEMES.get(event.0) {
+                this.set_theme(theme, cx);
+                cx.emit(ThemeChanged);
+            }
+        }));
         let mut view = Self {
             palette,
             model_key: secret_input("Paste a new key to store it", window, cx),
@@ -226,6 +264,7 @@ impl SettingsView {
             scroll: ScrollHandle::new(),
             detect: Detect::Idle,
             detect_round: 0,
+            theme_switch,
             _subscriptions: subscriptions,
         };
         view.refresh_stored();
@@ -234,10 +273,12 @@ impl SettingsView {
 
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         self.palette = palette;
+        self.theme_switch
+            .update(cx, |switch, cx| switch.set_palette(palette, cx));
         cx.notify();
     }
 
-    pub fn set_theme(&mut self, theme: ThemePref, cx: &mut Context<Self>) {
+    fn set_theme(&mut self, theme: ThemePref, cx: &mut Context<Self>) {
         self.saved.theme = theme;
         self.save_alone("the theme", cx);
     }
@@ -666,6 +707,25 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    /// The theme switch. A pick is saved and shown at once, without Save.
+    fn theme_row(&self) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Theme"),
+            )
+            .child(div().flex().child(self.theme_switch.clone()))
+            .child(muted(
+                self.palette,
+                "Changes at once; the fields above wait for Save.",
+            ))
+    }
+
     fn title_row(&self, cx: &mut Context<Self>) -> Div {
         let run_setup = icon_text_button(
             self.palette,
@@ -751,6 +811,8 @@ impl Render for SettingsView {
                 Self::remove_github_token,
                 cx,
             ))
+            .child(section("Appearance"))
+            .child(self.theme_row())
             .child(self.problem_list(&draft))
             .child(self.footer(&draft, cx));
         div()
@@ -797,6 +859,18 @@ mod tests {
         assert!(verify_to_save(&saved, false, "", "cargo test").is_err());
         let empty = Settings::default();
         assert!(verify_to_save(&empty, false, "just test", "cargo test").is_err());
+    }
+
+    #[test]
+    fn each_theme_has_its_own_choice_and_the_default_comes_first() {
+        let every = |theme: ThemePref| match theme {
+            ThemePref::System | ThemePref::Light | ThemePref::Dark => theme,
+        };
+        for theme in [ThemePref::System, ThemePref::Light, ThemePref::Dark].map(every) {
+            assert_eq!(THEMES[theme_index(theme)].0, theme);
+        }
+        assert_eq!(theme_index(ThemePref::default()), 0);
+        assert_eq!(THEMES[0].1, "Match system");
     }
 
     #[test]
