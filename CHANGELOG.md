@@ -300,11 +300,24 @@ Notable changes to C-Harness. The format follows
   marked by one neutral band behind the list that glides to the row picked in 180 ms, or jumps
   there with reduced motion, and its second line turns muted so it still reads on the band.
   Keyboard focus is a 2 px ring inside the row's edge; Enter and Space pick the row. The
-  gallery's `--gallery-page=rows` shows the board's ten row specimens and a list to click. No
-  screen uses the row yet.
+  gallery's `--gallery-page=rows` shows the board's ten row specimens and a list to click. The
+  sidebar lists its sessions with these rows.
 - `ch-app`: the theme switch moved from the bottom of the sidebar to a new Appearance section in
   Settings, as a segmented control with the words Match system, Light and Dark instead of three
   icons. A pick applies and saves at once, without Save, as before.
+- `ch-app`: the sidebar is laid out as the board draws it, 248 px wide. The app's name heads it,
+  then a full-width New session button, then the sessions under the groups Needs you, Running,
+  Ready for review and Earlier, each with its count; a group with no session is left out. The
+  open session and the sessions an earlier run left waiting on you are both listed, each row
+  with its repository and state on the second line and its age at the end. A failed run and a
+  runner that went away both sit under Needs you. An idle session
+  now rests under Earlier instead of Needs you. While the folder is still searched for sessions
+  an earlier run left, a skeleton stands under the list. Settings sits at the foot, with Finish
+  setup beside it until setup is done. The old Inbox counts are gone; the groups say the same.
+- `ch-app`: Ctrl N starts a new session and Ctrl , opens Settings (⌘ N and ⌘ , on macOS), and
+  the sidebar prints both keys beside what they do. Ctrl N does nothing while the agent is at
+  work, as the button is off then. New session's tooltip says what ending the open session
+  keeps, and a session that waits says it resumes once the open one ends.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

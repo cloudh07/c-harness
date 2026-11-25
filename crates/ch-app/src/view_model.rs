@@ -8,6 +8,7 @@ mod failure;
 mod labels;
 mod land;
 mod place;
+mod sidebar;
 mod status;
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
 pub use failure::{EMPTY_RUN_NOTE, failure_text, first_reply_text, retry_text, secret_rows};
@@ -16,7 +17,8 @@ pub use land::{
     Checklist, LAND_STAGE, LandItem, Mark, REFRESH_DIFF, SHOW_DIFF, checklist, land_request,
     pr_link_allowed,
 };
-pub use place::{Place, Sandbox, elide_middle};
+pub use place::{Place, Sandbox, elide_middle, last_folder};
+pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 
 /// About what fits in the session header next to its buttons.
@@ -32,27 +34,6 @@ pub fn branch_for(session: &str) -> String {
 
 pub fn transcript_file_name(session: &str) -> String {
     format!("{session}.jsonl")
-}
-
-/// The inbox row a session sits under, in the order the sidebar lists them.
-pub fn inbox_slot(state: SessionState) -> usize {
-    match state {
-        SessionState::NeedsYou | SessionState::Idle | SessionState::Failed => 0,
-        SessionState::Starting | SessionState::Running => 1,
-        SessionState::NeedsReview => 2,
-        SessionState::Landed => 3,
-    }
-}
-
-/// The inbox rows: the open session in its row, plus sessions left over from before that were
-/// waiting for an answer when they stopped, under Needs you.
-pub fn inbox_counts(state: Option<SessionState>, waiting_leftovers: usize) -> [usize; 4] {
-    let mut counts = [0; 4];
-    if let Some(state) = state {
-        counts[inbox_slot(state)] = 1;
-    }
-    counts[0] += waiting_leftovers;
-    counts
 }
 
 pub fn state_label(state: SessionState) -> &'static str {
@@ -282,26 +263,6 @@ mod tests {
         assert_eq!(id, "s1700000000000");
         assert_eq!(branch_for(&id), "ch/s1700000000000");
         assert_eq!(transcript_file_name(&id), "s1700000000000.jsonl");
-    }
-
-    #[test]
-    fn each_state_counts_under_one_inbox_row() {
-        assert_eq!(inbox_counts(None, 0), [0, 0, 0, 0]);
-        assert_eq!(inbox_counts(Some(SessionState::NeedsYou), 0), [1, 0, 0, 0]);
-        assert_eq!(inbox_counts(Some(SessionState::Failed), 0), [1, 0, 0, 0]);
-        assert_eq!(inbox_counts(Some(SessionState::Running), 0), [0, 1, 0, 0]);
-        assert_eq!(
-            inbox_counts(Some(SessionState::NeedsReview), 0),
-            [0, 0, 1, 0]
-        );
-        assert_eq!(inbox_counts(Some(SessionState::Landed), 0), [0, 0, 0, 1]);
-    }
-
-    #[test]
-    fn sessions_left_waiting_count_under_needs_you() {
-        assert_eq!(inbox_counts(None, 2), [2, 0, 0, 0]);
-        assert_eq!(inbox_counts(Some(SessionState::NeedsYou), 1), [2, 0, 0, 0]);
-        assert_eq!(inbox_counts(Some(SessionState::Running), 1), [1, 1, 0, 0]);
     }
 
     #[test]

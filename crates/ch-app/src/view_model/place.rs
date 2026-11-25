@@ -80,7 +80,8 @@ impl Place {
     }
 }
 
-fn last_folder(path: &str) -> String {
+/// The last folder of `path`, either separator, ignoring a trailing one.
+pub fn last_folder(path: &str) -> String {
     path.trim()
         .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])

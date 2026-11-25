@@ -4,13 +4,14 @@
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+use ch_core::SessionState;
 use ch_runtime::{Leftover, LeftoverKind};
 use ch_ui::{Palette, Status};
 use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, rgb};
 
 use super::SessionView;
 use super::resume::can_resume;
-use crate::view_model::age_label;
+use crate::view_model::{SidebarRow, age_label, last_folder, row_time};
 use crate::widgets::{Face, Run, Tone, banner, busy_button, button, card, eyebrow, muted};
 use crate::{driver, launch};
 
@@ -51,6 +52,9 @@ fn describe(kind: LeftoverKind) -> &'static str {
 /// the old question again, so there is nothing left to approve.
 const EXPIRED: &str = "It was waiting for your answer when it stopped. That request has expired and cannot be \
      answered.";
+
+/// What the sidebar says after the repository for a session left waiting.
+const WAITING_DETAIL: &str = "waiting when it stopped";
 
 /// Whether the session's record says it was waiting for an answer when it stopped.
 fn row_waiting(row: &Row) -> bool {
@@ -151,9 +155,37 @@ impl Leftovers {
         changed
     }
 
-    /// How many listed sessions were waiting for an answer when they stopped.
-    pub(super) fn waiting(&self) -> usize {
-        self.rows.iter().filter(|row| row_waiting(row)).count()
+    /// Whether the search for leftovers is still running.
+    pub(super) fn is_scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
+    /// Whether any listed session was waiting for an answer when it stopped.
+    pub(super) fn has_waiting(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| row.leftover.record.as_ref().is_some_and(|r| r.needs_you))
+    }
+
+    /// The listed sessions that were waiting for an answer when they stopped, as the sidebar
+    /// lists them under Needs you. Each is named by its id, since the record keeps no prompt,
+    /// and timed from when it started.
+    pub(super) fn waiting_rows(&self, now_secs: u64) -> Vec<SidebarRow> {
+        self.rows
+            .iter()
+            .filter_map(|row| {
+                let record = row.leftover.record.as_ref().filter(|r| r.needs_you)?;
+                let repo = last_folder(&record.repo.to_string_lossy());
+                Some(SidebarRow {
+                    key: row.leftover.session.clone(),
+                    state: SessionState::NeedsYou,
+                    title: row.leftover.session.clone(),
+                    subtitle: format!("{repo} · {WAITING_DETAIL}"),
+                    meta: Some(row_time(now_secs.saturating_sub(record.created_unix_secs))),
+                    open: false,
+                })
+            })
+            .collect()
     }
 
     fn row_mut(&mut self, session: &str) -> Option<&mut Row> {
@@ -541,9 +573,45 @@ mod tests {
             waiting_leftover("s4"),
         ]);
         assert_eq!(sessions(&state), ["s2", "s4", "s1", "s3"]);
-        assert_eq!(state.waiting(), 2);
+        assert_eq!(waiting_keys(&state), ["s2", "s4"]);
         state.keep("s2");
-        assert_eq!(state.waiting(), 1);
+        assert_eq!(waiting_keys(&state), ["s4"]);
+    }
+
+    fn waiting_keys(state: &Leftovers) -> Vec<String> {
+        state
+            .waiting_rows(0)
+            .into_iter()
+            .map(|row| row.key)
+            .collect()
+    }
+
+    #[test]
+    fn a_session_left_waiting_lists_under_needs_you_with_its_age() {
+        let state = scanned(vec![waiting_leftover("s1")]);
+        let rows = state.waiting_rows(11 * 60 + 20);
+        assert_eq!(
+            rows,
+            [SidebarRow {
+                key: "s1".to_string(),
+                state: SessionState::NeedsYou,
+                title: "s1".to_string(),
+                subtitle: "repo · waiting when it stopped".to_string(),
+                meta: Some("11:20".to_string()),
+                open: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_sidebar_knows_while_the_search_runs() {
+        let (tx, rx) = mpsc::channel();
+        let mut state = Leftovers::scanning(rx);
+        assert!(state.is_scanning());
+        tx.send(Ok(Vec::new())).unwrap();
+        assert!(state.poll());
+        assert!(!state.is_scanning());
+        assert_eq!(state.waiting_rows(0), Vec::new());
     }
 
     #[test]

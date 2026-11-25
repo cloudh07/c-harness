@@ -23,41 +23,35 @@ mod session_row;
 mod session_view;
 mod settings;
 mod settings_view;
+mod sidebar;
 mod view_model;
 mod widgets;
 
-use ch_ui::cells::State;
-use ch_ui::{DARK, LIGHT, Palette, Status};
-use gpui_kit::prelude::FluentBuilder;
+use ch_ui::{DARK, LIGHT, Palette};
+// The `Action` derive behind `actions!` names its paths through `gpui`.
+use gpui_kit::gpui;
 use gpui_kit::{
-    AppContext, ClickEvent, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, Stateful, StatefulInteractiveElement, Styled, Subscription, TitlebarOptions, Window,
-    WindowAppearance, WindowBounds, WindowOptions, application, div, px, rgb, size,
+    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, KeyBinding,
+    ParentElement, Render, Styled, Subscription, TitlebarOptions, Window, WindowAppearance,
+    WindowBounds, WindowOptions, application, div, px, rgb, size,
 };
 
-use crate::assets::{Icon, icon, status_glyph};
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
 use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView, ThemeChanged};
-use crate::view_model::{inbox_counts, inbox_slot};
-use crate::widgets::{Tone, eyebrow, icon_text_button, sync_theme, tip};
+use crate::widgets::sync_theme;
 
-const SIDEBAR_WIDTH: f32 = 232.0;
-const ROW_ICON: f32 = 14.0;
-
-/// Inbox groups, most urgent first. Sessions are sorted by what they need from the user,
-/// not by repository or start time.
-const INBOX: [(&str, Status); 4] = [
-    ("Needs you", Status::NeedsYou),
-    ("Running", Status::Running),
-    ("Needs review", Status::Review),
-    ("Landed", Status::Done),
-];
+gpui::actions!(shell, [NewSession, ShowSettings]);
 
 fn main() {
     application().with_assets(assets::Assets).run(|cx| {
         gpui_kit::init(cx);
+        // "secondary" is the command key on macOS and control elsewhere, as the hints print it.
+        cx.bind_keys([
+            KeyBinding::new("secondary-n", NewSession, None),
+            KeyBinding::new("secondary-,", ShowSettings, None),
+        ]);
         // The name notifications are shown under. On Windows the first notification of a run
         // also registers it for the current user, under HKCU\Software\Classes\AppUserModelId.
         cx.set_app_identity("c-harness", "C-Harness");
@@ -136,6 +130,8 @@ struct Shell {
     first_run: Option<(Entity<FirstRunView>, Vec<Subscription>)>,
     /// Settings was opened from a setup step, so saving goes back to that step.
     back_to_setup: bool,
+    /// Held by the whole window, so the shortcuts work while nothing inside it has focus.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -212,6 +208,9 @@ impl Shell {
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, Shell::apply_theme),
         ];
+        // With nothing focused, keys go only to the window's root, above the shell.
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         Self {
             palette,
             screen,
@@ -219,6 +218,7 @@ impl Shell {
             settings,
             first_run,
             back_to_setup: false,
+            focus,
             _subscriptions: subscriptions,
         }
     }
@@ -305,131 +305,6 @@ impl Shell {
             .update(cx, |view, cx| view.new_session(window, cx));
         self.show(Screen::Session, cx);
     }
-
-    fn nav_row(&self, id: &'static str, active: bool) -> Stateful<Div> {
-        let p = self.palette;
-        div()
-            .id(id)
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .py(px(5.0))
-            .rounded_md()
-            .text_sm()
-            .cursor_pointer()
-            .when(active, |row| row.bg(rgb(p.hover)))
-            .hover(|s| s.bg(rgb(p.hover)))
-    }
-
-    fn inbox(&self, cx: &Context<Self>) -> Vec<Stateful<Div>> {
-        let p = self.palette;
-        let session = self.session.read(cx);
-        let (state, waiting) = (session.state(), session.waiting_leftovers());
-        let current = state.map(inbox_slot);
-        let on_session = self.screen == Screen::Session;
-        INBOX
-            .iter()
-            .zip(inbox_counts(state, waiting))
-            .enumerate()
-            .map(|(slot, ((label, status), count))| {
-                let (text, number) = if count > 0 {
-                    (p.text, p.text_muted)
-                } else {
-                    (p.text_muted, p.text_faint)
-                };
-                // A group with a session at work shows the agent working, as the nine-cell mark;
-                // the ring is kept for loading. An empty group keeps its glyph.
-                let mark = if *status == Status::Running && count > 0 {
-                    cells::mark(
-                        "working",
-                        &p,
-                        State::Working,
-                        ch_ui::cells::ROW,
-                        ROW_ICON,
-                        cx.reduce_motion(),
-                    )
-                } else {
-                    status_glyph(p, *status, px(ROW_ICON)).into_any_element()
-                };
-                self.nav_row(label, on_session && current == Some(slot))
-                    .on_click(
-                        cx.listener(|shell, _: &ClickEvent, _, cx| shell.show(Screen::Session, cx)),
-                    )
-                    .child(mark)
-                    .child(div().flex_1().text_color(rgb(text)).child(*label))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(number))
-                            .child(count.to_string()),
-                    )
-            })
-            .collect()
-    }
-
-    fn settings_row(&self, cx: &Context<Self>) -> Stateful<Div> {
-        let p = self.palette;
-        let needs_setup = self.session.read(cx).needs_setup();
-        self.nav_row("nav-settings", self.screen == Screen::Settings)
-            .on_click(cx.listener(|shell, _: &ClickEvent, _, cx| shell.show(Screen::Settings, cx)))
-            .child(icon(Icon::Settings, px(ROW_ICON), p.text_muted))
-            .child(div().flex_1().child("Settings"))
-            .when(needs_setup, |row| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(p.status(Status::NeedsYou)))
-                        .child("Finish setup"),
-                )
-            })
-    }
-
-    fn sidebar(&self, cx: &Context<Self>) -> Div {
-        let p = self.palette;
-        let (can_start, live) = {
-            let session = self.session.read(cx);
-            (session.can_start_new(), session.state().is_some())
-        };
-        let new_tip = match (live, can_start) {
-            (false, _) => "Start a session",
-            (true, true) => {
-                "End this session and start another. Work that has not landed stays in its worktree."
-            }
-            (true, false) => "Stop the agent before starting another session.",
-        };
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(px(SIDEBAR_WIDTH))
-            .h_full()
-            .p_3()
-            .gap_1()
-            .bg(rgb(p.surface))
-            .border_r_1()
-            .border_color(rgb(p.border))
-            .child(div().px_2().pt_1().pb_3().child(brand::lockup(p)))
-            .child(
-                icon_text_button(
-                    p,
-                    "new-session",
-                    Icon::Plus,
-                    "New session",
-                    Tone::Plain,
-                    can_start,
-                )
-                .w_full()
-                .tooltip(tip(p, new_tip))
-                .on_click(cx.listener(|shell, _: &ClickEvent, window, cx| {
-                    shell.new_session(window, cx);
-                })),
-            )
-            .child(div().px_2().pt_4().pb_1().child(eyebrow(p, "Inbox")))
-            .children(self.inbox(cx))
-            .child(div().flex_1())
-            .child(self.settings_row(cx))
-    }
 }
 
 impl Render for Shell {
@@ -443,6 +318,16 @@ impl Render for Shell {
             (Screen::Session | Screen::FirstRun, _) => content.child(self.session.clone()),
         };
         div()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|shell, _: &NewSession, window, cx| {
+                // The button is disabled for the same reason, so the key says nothing either.
+                if shell.session.read(cx).can_start_new() {
+                    shell.new_session(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|shell, _: &ShowSettings, _, cx| {
+                shell.show(Screen::Settings, cx);
+            }))
             .flex()
             .size_full()
             .bg(rgb(p.bg))

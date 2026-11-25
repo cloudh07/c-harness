@@ -223,7 +223,7 @@ fn stills(p: Palette) -> Div {
         )
 }
 
-/// The mark in a slot beside a label, laid out like the sidebar's inbox rows: a 14 px slot, a
+/// The mark in a slot beside a label, laid out like the sidebar's session rows: an 11 px slot, a
 /// small gap, small text.
 fn rows(p: Palette, reduce_motion: bool) -> Div {
     let row = |id: &'static str, state: State, size: Size, slot: f32, label: &'static str| {
@@ -243,23 +243,17 @@ fn rows(p: Palette, reduce_motion: bool) -> Div {
             "row-working",
             State::Working,
             ROW,
-            crate::ROW_ICON,
+            ROW.side(),
             "Running",
         ))
         .child(row(
             "row-needs-you",
             State::NeedsYou,
             ROW,
-            crate::ROW_ICON,
+            ROW.side(),
             "Needs you",
         ))
-        .child(row(
-            "row-failed",
-            State::Failed,
-            ROW,
-            crate::ROW_ICON,
-            "Failed",
-        ))
+        .child(row("row-failed", State::Failed, ROW, ROW.side(), "Failed"))
         .child(row(
             "bar-working",
             State::Working,

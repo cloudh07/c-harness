@@ -15,7 +15,7 @@ use crate::assets::{Icon, icon, status_icon};
 use crate::ring::ring;
 use crate::view_model::{
     Place, Sandbox, branch_for, context_label, context_near_full, cost_label, elide_middle,
-    live_title, session_title, usage_label,
+    usage_label,
 };
 use crate::widgets::{MONO, Tone, icon_button};
 
@@ -40,20 +40,8 @@ impl SessionView {
             });
             (status_icon(status), p.status(status), label)
         };
-        let (title, branch) = match &self.phase {
-            Phase::Empty => ("New session".to_string(), None),
-            Phase::Launching {
-                session, prompt, ..
-            } => (session_title(prompt), Some(branch_for(session))),
-            Phase::Resuming { session, .. } => {
-                ("Resuming a session".to_string(), Some(branch_for(session)))
-            }
-            Phase::LaunchFailed { prompt, .. } => (session_title(prompt), None),
-            Phase::Live(live) => (
-                live_title(&live.first_prompt),
-                Some(branch_for(&live.session)),
-            ),
-        };
+        let title = self.title();
+        let branch = self.session_id().map(branch_for);
         let live = matches!(self.phase, Phase::Live(_));
         let (place, worktree) = self.place();
         let meta = self.meta(color, label, &place.repo, branch);
@@ -123,7 +111,7 @@ impl SessionView {
 impl SessionView {
     /// Where the session works. A session that started keeps the place it started in; before
     /// that, the header shows where the next one would run.
-    fn place(&self) -> (Place, Option<&Path>) {
+    pub(super) fn place(&self) -> (Place, Option<&Path>) {
         match &self.phase {
             Phase::Launching { place, .. } | Phase::Resuming { place, .. } => (place.clone(), None),
             Phase::Live(live) => (live.place.clone(), live.worktree.as_deref()),

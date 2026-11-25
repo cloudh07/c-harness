@@ -31,12 +31,15 @@ use crate::launch::{self, Launched, Resumed, Runner};
 use crate::ledger::Ledger;
 use crate::settings::{self, Problem, Settings};
 use crate::view_model::{
-    Place, checklist, land_request, session_id, state_label, transcript_file_name,
+    Place, SidebarRow, checklist, diff_totals, land_request, live_title, row_status, row_time,
+    session_id, session_started_secs, session_title, state_label, transcript_file_name,
 };
 use crate::widgets::{Tone, banner, icon_button};
 use leftovers::Leftovers;
 
 const TICK: Duration = Duration::from_millis(50);
+/// The sidebar key of a session that failed to launch before it had an id.
+const UNNAMED_ROW: &str = "launch-failed";
 const CONTENT_WIDTH: f32 = 760.0;
 
 /// Asks the shell to show the settings screen.
@@ -93,8 +96,8 @@ pub struct SessionView {
     review_open: bool,
     leftovers: Leftovers,
     follow: follow::Follow,
-    /// Minutes since the Unix epoch at the last tick, so ages on screen move on with the clock.
-    minute: u64,
+    /// Seconds since the Unix epoch at the last tick, so times on screen move on with the clock.
+    second: u64,
     /// Asked whether it has focus when a run finishes.
     window: AnyWindowHandle,
     _ticker: Task<()>,
@@ -183,7 +186,7 @@ impl SessionView {
             review_open: true,
             leftovers,
             follow: follow::Follow::new(cx),
-            minute: driver::epoch_ms() / 60_000,
+            second: driver::epoch_ms() / 1_000,
             window: window.window_handle(),
             _ticker: ticker,
             _subscriptions: subscriptions,
@@ -215,9 +218,85 @@ impl SessionView {
         }
     }
 
-    /// How many sessions left over from before were waiting for an answer when they stopped.
-    pub fn waiting_leftovers(&self) -> usize {
-        self.leftovers.waiting()
+    /// The open session's id, once it has one.
+    fn session_id(&self) -> Option<&str> {
+        match &self.phase {
+            Phase::Launching { session, .. } | Phase::Resuming { session, .. } => Some(session),
+            Phase::Live(live) => Some(&live.session),
+            Phase::Empty | Phase::LaunchFailed { .. } => None,
+        }
+    }
+
+    /// What the header and the sidebar call the open session.
+    pub fn title(&self) -> String {
+        match &self.phase {
+            Phase::Empty => "New session".to_string(),
+            Phase::Launching { prompt, .. } | Phase::LaunchFailed { prompt, .. } => {
+                session_title(prompt)
+            }
+            Phase::Resuming { .. } => "Resuming a session".to_string(),
+            Phase::Live(live) => live_title(&live.first_prompt),
+        }
+    }
+
+    /// The open session as the sidebar lists it, or `None` when there is none. Its time is how
+    /// long it has been going; a launch that failed before it had an id shows none.
+    fn open_row(&self, now_secs: u64) -> Option<SidebarRow> {
+        let state = self.state()?;
+        let (failure, files) = match &self.phase {
+            Phase::Live(live) => {
+                let session = live.driver.session();
+                (
+                    session.failure().map(|f| f.kind),
+                    session
+                        .current_diff()
+                        .and_then(|diff| diff_totals(&diff.stat))
+                        .map(|totals| totals.files),
+                )
+            }
+            _ => (None, None),
+        };
+        let (state, detail) = row_status(state, failure, self.disconnected(), files);
+        let id = self.session_id();
+        Some(SidebarRow {
+            key: id.unwrap_or(UNNAMED_ROW).to_string(),
+            state,
+            title: self.title(),
+            subtitle: format!("{} · {detail}", self.place().0.repo),
+            meta: id
+                .and_then(session_started_secs)
+                .map(|started| row_time(now_secs.saturating_sub(started))),
+            open: true,
+        })
+    }
+
+    /// Every session the sidebar lists: the open one first, then the ones left over from before
+    /// that were waiting for an answer when they stopped.
+    pub fn sidebar_rows(&self, now_secs: u64) -> Vec<SidebarRow> {
+        let open = self.open_row(now_secs);
+        let open_key = open.as_ref().map(|row| row.key.clone());
+        let left = self
+            .leftovers
+            .waiting_rows(now_secs)
+            .into_iter()
+            .filter(|row| Some(&row.key) != open_key.as_ref());
+        open.into_iter().chain(left).collect()
+    }
+
+    /// Whether the search for sessions left over from before is still running.
+    pub fn is_scanning(&self) -> bool {
+        self.leftovers.is_scanning()
+    }
+
+    /// Takes the time at this tick. True when a time on screen changes with it: the sidebar's
+    /// rows count seconds, and the leftovers card counts minutes.
+    fn clock_moved(&mut self, second: u64) -> bool {
+        let before = std::mem::replace(&mut self.second, second);
+        if second == before {
+            return false;
+        }
+        let listed = self.state().is_some() || self.leftovers.has_waiting();
+        listed || second / 60 != before / 60
     }
 
     /// Whether Settings still has something to fill in before a session can start.
@@ -302,10 +381,8 @@ impl SessionView {
         let waiting = self.track_waiting(cx);
         self.track_finished(cx);
         let swept = self.leftovers.poll();
-        let minute = driver::epoch_ms() / 60_000;
-        let new_minute = minute != self.minute;
-        self.minute = minute;
-        if changed || waiting || swept || new_minute {
+        let clock = self.clock_moved(driver::epoch_ms() / 1_000);
+        if changed || waiting || swept || clock {
             cx.notify();
         }
     }

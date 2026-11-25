@@ -15,12 +15,14 @@ use ch_ui::tokens;
 use gpui_kit::base::{Button, Spring, spring};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, BoxShadow, ClickEvent, Div, ElementId, Hsla, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled, Window, div, point, px, rgb,
+    App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    point, px, rgb,
 };
 
 use crate::parts::{lead, tabular};
 use crate::view_model::{StatusMark, row_mark, status_word};
+use crate::widgets::tip;
 
 /// The board's space between a row's mark and its words.
 const GAP: f32 = 8.0;
@@ -30,6 +32,10 @@ const TWO_LINE_TOP: f32 = 6.0;
 /// three pixels for the 11 px cells, two for the 12 px ring.
 const CELLS_DROP: f32 = 3.0;
 const RING_DROP: f32 = 2.0;
+/// A group name's space above and below its 16 px line, and so its height.
+const GROUP_TOP: f32 = 12.0;
+const GROUP_BOTTOM: f32 = 4.0;
+const GROUP_HEIGHT: f32 = GROUP_TOP + tokens::text::CAPTION.line + GROUP_BOTTOM;
 /// The band moves as a selection does elsewhere in the app; the board gives it no timing.
 const GLIDE: Spring = Spring::new(Duration::from_millis(tokens::motion::SNAPPY.response_ms))
     .with_damping(tokens::motion::SNAPPY.damping);
@@ -57,6 +63,7 @@ pub struct SessionRow {
     selected: bool,
     held: Option<Held>,
     reduce_motion: bool,
+    tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
 }
 
@@ -78,8 +85,15 @@ impl SessionRow {
             selected: false,
             held: None,
             reduce_motion,
+            tooltip: None,
             on_click: None,
         }
+    }
+
+    /// Words shown while the pointer rests on the row.
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
+        self
     }
 
     /// The second line, which makes the row two lines tall.
@@ -143,7 +157,7 @@ fn mark_drop(mark: StatusMark) -> f32 {
 }
 
 /// The keyboard ring: the accent, 2 px wide, inside the row's edge.
-fn focus_inset(p: Palette) -> Vec<BoxShadow> {
+pub fn focus_inset(p: Palette) -> Vec<BoxShadow> {
     let color: Hsla = rgb(p.accent).into();
     vec![BoxShadow {
         color,
@@ -226,6 +240,9 @@ impl RenderOnce for SessionRow {
             .when(self.held == Some(Held::Focus), |row| {
                 row.shadow(focus_inset(p))
             })
+            .when_some(self.tooltip.filter(|_| live), |row, text| {
+                row.tooltip(tip(p, text))
+            })
             .when_some(self.on_click, |row, handler| {
                 row.on_click(move |event, window, cx| handler(event, window, cx))
             })
@@ -235,13 +252,31 @@ impl RenderOnce for SessionRow {
     }
 }
 
+/// What a list holds: a group's name over its rows, or a row.
+enum Item {
+    Group { label: SharedString, count: usize },
+    // Boxed: a row carries its click handler and tooltip, far larger than a group name.
+    Row(Box<SessionRow>),
+}
+
+impl Item {
+    fn height(&self) -> f32 {
+        match self {
+            Item::Group { .. } => GROUP_HEIGHT,
+            Item::Row(row) => row.height(),
+        }
+    }
+}
+
 /// Session rows one under another, with the selected row marked by a band behind them that
-/// glides to it. The band settles at once when the system asks for less motion.
+/// glides to it. The band settles at once when the system asks for less motion. Rows can sit
+/// under group names, which the band passes over.
 #[derive(IntoElement)]
 pub struct SessionList {
     id: ElementId,
     palette: Palette,
-    rows: Vec<SessionRow>,
+    items: Vec<Item>,
+    /// Counts rows only, not group names.
     selected: Option<usize>,
 }
 
@@ -250,38 +285,62 @@ impl SessionList {
         Self {
             id: id.into(),
             palette,
-            rows: Vec::new(),
+            items: Vec::new(),
             selected,
         }
     }
 
     pub fn row(mut self, row: SessionRow) -> Self {
-        self.rows.push(row);
+        self.items.push(Item::Row(Box::new(row)));
+        self
+    }
+
+    /// A group's name and how many sessions it holds, over the rows added after it.
+    pub fn group(mut self, label: impl Into<SharedString>, count: usize) -> Self {
+        self.items.push(Item::Group {
+            label: label.into(),
+            count,
+        });
         self
     }
 }
 
-/// Where the selected row's top edge is: the rows above it and the gaps between them.
+/// Where the selected item's top edge is: the items above it and the gaps between them.
 fn band_top(heights: &[f32], gap: f32, selected: usize) -> f32 {
     heights[..selected]
         .iter()
         .fold(0.0, |top, height| top + height + gap)
 }
 
+/// Which item the `selected`-th row is, with group names counted in.
+fn row_item(is_row: &[bool], selected: usize) -> Option<usize> {
+    is_row
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| **row)
+        .nth(selected)
+        .map(|(item, _)| item)
+}
+
 impl RenderOnce for SessionList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
         let gap = tokens::space::ROW_GAP;
-        let heights: Vec<f32> = self.rows.iter().map(SessionRow::height).collect();
+        let heights: Vec<f32> = self.items.iter().map(Item::height).collect();
+        let is_row: Vec<bool> = self
+            .items
+            .iter()
+            .map(|item| matches!(item, Item::Row(_)))
+            .collect();
         let band = self
             .selected
-            .filter(|&selected| selected < heights.len())
-            .map(|selected| {
-                let top = band_top(&heights, gap, selected);
+            .and_then(|selected| row_item(&is_row, selected))
+            .map(|item| {
+                let top = band_top(&heights, gap, item);
                 let top: f32 = spring((self.id.clone(), "band-top"), top, GLIDE, window, cx);
                 let height: f32 = spring(
                     (self.id.clone(), "band-height"),
-                    heights[selected],
+                    heights[item],
                     GLIDE,
                     window,
                     cx,
@@ -289,22 +348,47 @@ impl RenderOnce for SessionList {
                 band(p, top, height)
             });
         let selected = self.selected;
-        let rows = self
-            .rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, row)| SessionRow {
-                selected: selected == Some(i),
-                ..row
-            });
+        let mut rows_seen = 0;
+        let items = self.items.into_iter().map(|item| match item {
+            Item::Group { label, count } => group_name(p, label, count).into_any_element(),
+            Item::Row(row) => {
+                let this = rows_seen;
+                rows_seen += 1;
+                SessionRow {
+                    selected: selected == Some(this),
+                    ..*row
+                }
+                .into_any_element()
+            }
+        });
         div()
             .relative()
             .flex()
             .flex_col()
             .gap(px(gap))
             .children(band)
-            .children(rows)
+            .children(items)
     }
+}
+
+/// A group's name on the left and its count on the right, faint, over its rows.
+fn group_name(p: Palette, label: SharedString, count: usize) -> Div {
+    let style = tokens::text::CAPTION;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .h(px(GROUP_HEIGHT))
+        .pt(px(GROUP_TOP))
+        .pb(px(GROUP_BOTTOM))
+        .px(px(tokens::space::ROW_PADDING_X))
+        .text_size(px(style.size))
+        .line_height(px(style.line))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(p.text_faint))
+        .child(label)
+        .child(div().font_features(tabular()).child(count.to_string()))
 }
 
 /// The selected row's fill, drawn behind the rows.
@@ -323,7 +407,7 @@ fn band(p: Palette, top: f32, height: f32) -> Div {
 mod tests {
     use ch_ui::{DARK, LIGHT, tokens};
 
-    use super::{Held, band_top, held_fill, row_height, secondary};
+    use super::{GROUP_HEIGHT, Held, band_top, held_fill, row_height, row_item, secondary};
 
     #[test]
     fn a_second_line_makes_the_boards_two_line_row() {
@@ -337,6 +421,23 @@ mod tests {
         assert_eq!(band_top(&heights, 2.0, 0), 0.0);
         assert_eq!(band_top(&heights, 2.0, 1), 46.0);
         assert_eq!(band_top(&heights, 2.0, 2), 80.0);
+    }
+
+    #[test]
+    fn a_group_name_is_as_tall_as_a_one_line_row() {
+        // 12 above, the 16 px caption line, 4 below, as the board pads `.grp`.
+        assert_eq!(GROUP_HEIGHT, 32.0);
+    }
+
+    #[test]
+    fn the_band_passes_over_group_names_to_the_selected_row() {
+        // Needs you, its row, Running, its row: the second row is the fourth item.
+        let is_row = [false, true, false, true];
+        assert_eq!(row_item(&is_row, 0), Some(1));
+        assert_eq!(row_item(&is_row, 1), Some(3));
+        assert_eq!(row_item(&is_row, 2), None);
+        let heights = [GROUP_HEIGHT, 44.0, GROUP_HEIGHT, 44.0];
+        assert_eq!(band_top(&heights, 2.0, 3), 114.0);
     }
 
     #[test]
