@@ -19,12 +19,14 @@
 //! [`cells`] holds the nine-cell mark's states, sizes and motion; [`morph`] holds how a mark
 //! changes from one state to another; [`cell_row`] holds the rows of small cells (context meter,
 //! risk, trace strip); [`ring`] holds the loading ring's sizes and motion; [`tokens`] holds type,
-//! spacing, radii, heights, layout widths, focus and motion.
+//! spacing, radii, heights, layout widths, focus and motion; [`thread`] holds the thread's own
+//! measures and the tape of cells under a trace's mark.
 
 pub mod cell_row;
 pub mod cells;
 pub mod morph;
 pub mod ring;
+pub mod thread;
 pub mod tokens;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
