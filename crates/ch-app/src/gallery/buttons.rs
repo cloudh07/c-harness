@@ -1,15 +1,17 @@
-//! The button page: every tone in every state, the sizes, and the three callouts.
+//! The button page: every tone in every state, the sizes, and the board's Done state, which the
+//! Copy button shows for two seconds once it has copied.
 //!
 //! Only the Default row answers the pointer and the keyboard. The other rows are held in their
-//! state, so a still capture shows hover, press and focus.
+//! state, so a still capture shows hover, press and focus. The last Copy button is live: press it
+//! to see `Copied` come and go.
 
 use ch_ui::{Palette, tokens};
-use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px};
+use gpui_kit::{AnyView, Div, ParentElement, Stateful, Styled, div, px};
 
-use super::{caption, cell, side};
+use super::{caption, cell, figure, side, specs};
 use crate::assets::Icon;
 use crate::button_look::{Shown, Tone};
-use crate::widgets::{banner, eyebrow, sized_button, sized_icon_button, specimen};
+use crate::widgets::{copy_button, eyebrow, sized_button, sized_icon_button, specimen};
 
 /// Wide enough for the longest state name, so the specimens line up in columns.
 const STATE_COLUMN: f32 = 64.0;
@@ -37,14 +39,14 @@ const fn tone_name(tone: Tone) -> &'static str {
     }
 }
 
-pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
+pub(super) fn column(id: &'static str, p: Palette, live: AnyView) -> Stateful<Div> {
     side(id, p)
         .child(eyebrow(p, "Button states"))
         .child(matrix(p))
         .child(eyebrow(p, "Sizes"))
         .child(sizes(p))
-        .child(eyebrow(p, "Callouts"))
-        .child(callouts(p))
+        .child(eyebrow(p, "Done"))
+        .child(done(p, live))
 }
 
 fn matrix(p: Palette) -> Div {
@@ -75,63 +77,43 @@ fn matrix(p: Palette) -> Div {
     )
 }
 
+/// The board's sizes row: the three text sizes, then one icon-only button.
 fn sizes(p: Palette) -> Div {
     let sizes = [
         ("Small", tokens::button::SMALL),
         ("Medium", tokens::button::MEDIUM),
         ("Large", tokens::button::LARGE),
     ];
-    let row = sizes
+    sizes
         .into_iter()
         .fold(div().flex().items_center().gap_3(), |row, (name, size)| {
             row.child(sized_button(p, name, name, Tone::Plain, size, true))
-        });
-    [tokens::button::SMALL, tokens::button::MEDIUM]
-        .into_iter()
-        .enumerate()
-        .fold(row, |row, (i, size)| {
-            row.child(sized_icon_button(
-                p,
-                ("open-ghost", i),
-                Icon::ExternalLink,
-                "Open in the browser",
-                Tone::Ghost,
-                size,
-                true,
-            ))
-            .child(sized_icon_button(
-                p,
-                ("open-plain", i),
-                Icon::ExternalLink,
-                "Open in the browser",
-                Tone::Plain,
-                size,
-                true,
-            ))
         })
+        .child(sized_icon_button(
+            p,
+            "copy-icon",
+            Icon::Copy,
+            "Copy",
+            Tone::Plain,
+            tokens::button::MEDIUM,
+            true,
+        ))
 }
 
-fn callouts(p: Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(banner(
+/// The board's Done state: the Copy button held on `Copied`, the same button at rest while a code
+/// block is still arriving, and one that can be pressed.
+fn done(p: Palette, live: AnyView) -> Div {
+    let size = tokens::button::MEDIUM;
+    specs()
+        .child(figure(
             p,
-            p.accent,
-            "Prompts and file contents go to the model provider you chose.",
-            "Nothing else leaves this machine.",
+            copy_button(p, "copied", Tone::Plain, size, true, true),
+            "Done, for two seconds",
         ))
-        .child(banner(
+        .child(figure(
             p,
-            p.signal,
-            "The working tree changed since this diff was made.",
-            "Reload it before you review.",
+            copy_button(p, "copy-waits", Tone::Plain, size, false, false),
+            "Copy waits for the closing fence",
         ))
-        .child(banner(
-            p,
-            p.danger,
-            "The agent stopped: the provider refused the key.",
-            "Check it in Settings, then send the prompt again.",
-        ))
+        .child(figure(p, live, "Press it: Copied, for two seconds"))
 }

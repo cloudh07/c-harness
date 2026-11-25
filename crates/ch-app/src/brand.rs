@@ -1,11 +1,20 @@
 //! The C-Harness mark: three arcs closing on a core. `svg()` paints one color per file, so the
 //! mark is drawn as one lane per tone, stacked in the same box.
+//!
+//! Two drawings exist. The published mark, in the repository's `assets/brand`, is drawn on a
+//! 100-unit grid in the brand colors and is what [`mark`] shows. The design board draws its own
+//! small mark for the sidebar header: three open arcs on a 20-unit grid in the text, muted and
+//! faint colors, so it sits in the shell's neutral ramp. [`lockup`] uses that one.
 
-use ch_ui::Palette;
+use ch_ui::{Palette, tokens};
 use gpui_kit::{Div, FontWeight, IntoElement, ParentElement, Pixels, Styled, div, px, rgb, svg};
 
 /// At or below this size the three arcs blur together, so the two-arc compact mark is drawn.
 const COMPACT_MAX: f32 = 32.0;
+/// The board's small mark, as the sidebar header draws it.
+const SMALL: f32 = 20.0;
+/// Between the small mark and the product name.
+const LOCKUP_GAP: f32 = 8.0;
 
 fn lanes(p: Palette, size: Pixels) -> Vec<(&'static str, u32)> {
     if size <= px(COMPACT_MAX) {
@@ -24,12 +33,24 @@ fn lanes(p: Palette, size: Pixels) -> Vec<(&'static str, u32)> {
     }
 }
 
-pub fn mark(p: Palette, size: Pixels) -> Div {
+/// The board's small mark, lane by lane: the outer arc and the core in the text color, the
+/// middle arc muted and the inner arc faint.
+fn small_lanes(p: Palette) -> [(&'static str, u32); 4] {
+    [
+        ("brand/small-outer.svg", p.text),
+        ("brand/small-middle.svg", p.text_muted),
+        ("brand/small-inner.svg", p.text_faint),
+        ("brand/small-core.svg", p.text),
+    ]
+}
+
+/// Lanes stacked in one box `size` px square.
+fn stack(size: Pixels, lanes: impl IntoIterator<Item = (&'static str, u32)>) -> Div {
     div()
         .relative()
         .flex_none()
         .size(size)
-        .children(lanes(p, size).into_iter().map(move |(path, color)| {
+        .children(lanes.into_iter().map(move |(path, color)| {
             svg()
                 .path(path)
                 .absolute()
@@ -40,16 +61,23 @@ pub fn mark(p: Palette, size: Pixels) -> Div {
         }))
 }
 
-/// The mark next to the product name, for the sidebar header.
+/// The published mark at `size`.
+pub fn mark(p: Palette, size: Pixels) -> Div {
+    stack(size, lanes(p, size))
+}
+
+/// The board's small mark next to the product name, for the sidebar header.
 pub fn lockup(p: Palette) -> impl IntoElement {
+    let ui = tokens::text::UI;
     div()
         .flex()
         .items_center()
-        .gap(px(8.0))
-        .child(mark(p, px(20.0)))
+        .gap(px(LOCKUP_GAP))
+        .child(stack(px(SMALL), small_lanes(p)))
         .child(
             div()
-                .text_sm()
+                .text_size(px(ui.size))
+                .line_height(px(ui.line))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(p.text))
                 .child("C-Harness"),
@@ -92,6 +120,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_small_mark_is_the_boards_drawing_in_the_neutral_ramp() {
+        let p = ch_ui::DARK;
+        let lanes = small_lanes(p);
+        for (path, _) in lanes {
+            let svg = lane(path);
+            assert!(svg.contains(r#"viewBox="0 0 20 20""#), "{path}");
+        }
+        for (path, _) in &lanes[..3] {
+            assert!(lane(path).contains(r#"stroke-width="1.6""#), "{path}");
+        }
+        assert_eq!(
+            lanes.map(|(_, color)| color),
+            [p.text, p.text_muted, p.text_faint, p.text]
+        );
     }
 
     #[test]

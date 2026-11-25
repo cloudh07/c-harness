@@ -116,15 +116,8 @@ impl SessionView {
             Phase::Empty | Phase::LaunchFailed { .. } => (true, SEND_HINT.into(), false),
         };
         let action = if can_stop {
-            icon_button(
-                p,
-                "stop",
-                Icon::Square,
-                "Stop the agent",
-                Tone::Danger,
-                true,
-            )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
+            icon_button(p, "stop", Icon::Stop, "Stop the agent", Tone::Danger, true)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
         } else {
             let tone = if matches!(self.phase, Phase::Empty) && !needs_setup {
                 Tone::Primary

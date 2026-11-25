@@ -88,7 +88,7 @@ impl SettingsView {
         let find = icon_text_button(
             p,
             "find-verify",
-            Icon::SquareTerminal,
+            Icon::Terminal,
             label,
             Tone::Plain,
             ready && !looking,

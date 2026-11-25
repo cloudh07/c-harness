@@ -33,7 +33,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 crates/ch-app/assets/icons holds icons from Lucide (https://lucide.dev), used under the
-ISC License. The full text is in crates/ch-app/assets/icons/LICENSE.
+ISC License. The full text is in crates/ch-app/assets/icons/LICENSE. The icons in its board
+folder are not from Lucide: they were drawn for C-Harness and are under the Apache License.
 
 crates/ch-app/assets/providers holds provider logos from lobe-icons
 (https://github.com/lobehub/lobe-icons), Copyright (c) 2023 LobeHub, used under the MIT

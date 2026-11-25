@@ -297,6 +297,10 @@ pub mod motion {
         }
     }
 
+    /// How long an action that finishes at once, such as a copy, shows its done face before the
+    /// button goes back to rest. Not a motion: the face changes in one frame.
+    pub const DONE_MS: u64 = 2_000;
+
     /// The segmented control's thumb: it slides and settles with a slight overshoot.
     pub const THUMB: Curve = Curve {
         ms: 280,
@@ -504,6 +508,13 @@ mod tests {
             assert!(ms <= motion::MAX_MS, "{ms}");
         }
         assert!([motion::TOOLTIP_GRACE_MS, motion::TOOLTIP_DELAY_MS].is_sorted());
+    }
+
+    #[test]
+    fn a_done_face_stays_long_enough_to_read() {
+        // The board's caption: "Done, for two seconds".
+        assert_eq!(motion::DONE_MS, 2_000);
+        const { assert!(motion::DONE_MS > motion::MAX_MS) };
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! Every SVG the window draws: Lucide icons, provider logos and the brand mark. They are
-//! compiled into the binary, so nothing is read from disk at run time.
+//! Every SVG the window draws: the board's icons, Lucide icons, provider logos and the brand
+//! mark. They are compiled into the binary, so nothing is read from disk at run time.
 //!
 //! `svg()` paints a file as a mask in the element's text color, so each file is one color and
 //! the brand mark is drawn as stacked lanes.
@@ -16,66 +16,91 @@ macro_rules! files {
 }
 
 macro_rules! icons {
-    ($($variant:ident => $file:literal),* $(,)?) => {
-        /// A Lucide icon. `assets/icons/LICENSE` carries Lucide's ISC license.
+    (
+        board { $($board:ident => $board_file:literal),* $(,)? }
+        lucide { $($lucide:ident => $lucide_file:literal),* $(,)? }
+    ) => {
+        /// An icon. Where the design board draws a concept the icon is the board's drawing, from
+        /// `assets/icons/board`; the rest are Lucide icons, and `assets/icons/LICENSE` carries
+        /// Lucide's ISC license.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Icon {
-            $($variant),*
+            $($board,)*
+            $($lucide),*
         }
 
         impl Icon {
+            /// The board's own icons, in the order the board lists them.
+            pub const BOARD: &[Icon] = &[$(Icon::$board),*];
+
             pub const fn path(self) -> &'static str {
                 match self {
-                    $(Icon::$variant => concat!("icons/", $file, ".svg")),*
+                    $(Icon::$board => concat!("icons/board/", $board_file, ".svg"),)*
+                    $(Icon::$lucide => concat!("icons/", $lucide_file, ".svg")),*
                 }
             }
         }
 
-        const ICON_FILES: &[(&str, &[u8])] = &[$((
-            concat!("icons/", $file, ".svg"),
-            include_bytes!(concat!("../assets/icons/", $file, ".svg")) as &[u8],
-        )),*];
+        const ICON_FILES: &[(&str, &[u8])] = &[
+            $((
+                concat!("icons/board/", $board_file, ".svg"),
+                include_bytes!(concat!("../assets/icons/board/", $board_file, ".svg")) as &[u8],
+            ),)*
+            $((
+                concat!("icons/", $lucide_file, ".svg"),
+                include_bytes!(concat!("../assets/icons/", $lucide_file, ".svg")) as &[u8],
+            )),*
+        ];
     };
 }
 
 icons! {
-    ArrowUp => "arrow-up",
-    Bot => "bot",
-    ChevronDown => "chevron-down",
-    CircleAlert => "circle-alert",
-    CircleCheck => "circle-check",
-    CircleDashed => "circle-dashed",
-    CircleDollarSign => "circle-dollar-sign",
-    CircleDot => "circle-dot",
-    CircleX => "circle-x",
-    Download => "download",
-    ExternalLink => "external-link",
-    Eye => "eye",
-    FileDiff => "file-diff",
-    FilePen => "file-pen",
-    FolderGit => "folder-git-2",
-    Gauge => "gauge",
-    GitBranch => "git-branch",
-    GitCommit => "git-commit-horizontal",
-    GitPullRequest => "git-pull-request",
-    Globe => "globe",
-    Info => "info",
-    ListChecks => "list-checks",
-    LoaderCircle => "loader-circle",
-    Monitor => "monitor",
-    Moon => "moon",
-    PanelRight => "panel-right",
-    Plug => "plug",
-    Plus => "plus",
-    Settings => "settings",
-    ShieldAlert => "shield-alert",
-    ShieldCheck => "shield-check",
-    Sparkles => "sparkles",
-    Square => "square",
-    SquareTerminal => "square-terminal",
-    Sun => "sun",
-    TriangleAlert => "triangle-alert",
-    X => "x",
+    board {
+        Check => "check",
+        X => "x",
+        ChevronRight => "chev",
+        ChevronDown => "down",
+        Plus => "plus",
+        Terminal => "term",
+        Edit => "edit",
+        Settings => "gear",
+        PanelLeft => "side",
+        Stop => "stop",
+        ArrowUp => "up",
+        Copy => "copy",
+        Undo => "undo",
+        Info => "info",
+        Warning => "warn",
+        GitBranch => "branch",
+    }
+    lucide {
+        Bot => "bot",
+        CircleAlert => "circle-alert",
+        CircleCheck => "circle-check",
+        CircleDashed => "circle-dashed",
+        CircleDollarSign => "circle-dollar-sign",
+        CircleDot => "circle-dot",
+        CircleX => "circle-x",
+        Download => "download",
+        ExternalLink => "external-link",
+        Eye => "eye",
+        FileDiff => "file-diff",
+        FolderGit => "folder-git-2",
+        Gauge => "gauge",
+        GitCommit => "git-commit-horizontal",
+        GitPullRequest => "git-pull-request",
+        Globe => "globe",
+        ListChecks => "list-checks",
+        LoaderCircle => "loader-circle",
+        Monitor => "monitor",
+        Moon => "moon",
+        PanelRight => "panel-right",
+        Plug => "plug",
+        ShieldAlert => "shield-alert",
+        ShieldCheck => "shield-check",
+        Sparkles => "sparkles",
+        Sun => "sun",
+    }
 }
 
 /// Logos for the providers omp knows a key variable for. `assets/providers/LICENSE` says where
@@ -109,6 +134,10 @@ const OTHER_FILES: &[(&str, &[u8])] = files![
     "brand/compact-outer.svg",
     "brand/compact-inner.svg",
     "brand/compact-core.svg",
+    "brand/small-outer.svg",
+    "brand/small-middle.svg",
+    "brand/small-inner.svg",
+    "brand/small-core.svg",
 ];
 
 /// The app's asset source, registered once at startup.
@@ -174,8 +203,8 @@ pub const fn status_icon(status: Status) -> Icon {
 pub const fn tool_icon(group: ToolGroup) -> Icon {
     match group {
         ToolGroup::Read => Icon::Eye,
-        ToolGroup::Edit => Icon::FilePen,
-        ToolGroup::Shell => Icon::SquareTerminal,
+        ToolGroup::Edit => Icon::Edit,
+        ToolGroup::Shell => Icon::Terminal,
         ToolGroup::Web => Icon::Globe,
         ToolGroup::Mcp => Icon::Plug,
         ToolGroup::Agent => Icon::Bot,
@@ -240,6 +269,39 @@ mod tests {
                 "{path} should paint in currentColor"
             );
             assert!(!text.contains('#'), "{path} hard-codes a color");
+        }
+    }
+
+    #[test]
+    fn the_boards_sixteen_icons_are_drawn_on_its_grid() {
+        assert_eq!(Icon::BOARD.len(), 16);
+        for &board in Icon::BOARD {
+            let path = board.path();
+            assert!(path.starts_with("icons/board/"), "{board:?}: {path}");
+            let bytes = Assets.load(path).ok().flatten().unwrap_or_default();
+            let text = std::str::from_utf8(&bytes).unwrap_or_default();
+            assert!(text.contains(r#"viewBox="0 0 16 16""#), "{path}");
+            assert!(text.contains(r#"stroke-width="1.5""#), "{path}");
+        }
+    }
+
+    #[test]
+    fn the_board_draws_the_controls_and_the_tool_rows() {
+        for drawn in [
+            Icon::ArrowUp,
+            Icon::ChevronDown,
+            Icon::Plus,
+            Icon::X,
+            Icon::Info,
+            Icon::Warning,
+            Icon::GitBranch,
+            Icon::Settings,
+            Icon::Stop,
+            Icon::Copy,
+            tool_icon(ToolGroup::Edit),
+            tool_icon(ToolGroup::Shell),
+        ] {
+            assert!(Icon::BOARD.contains(&drawn), "{drawn:?}");
         }
     }
 }

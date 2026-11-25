@@ -396,6 +396,35 @@ fn sized_busy_button(
     )
 }
 
+/// The Copy button's two faces: what it offers, then what it says for a moment once it is done.
+fn copy_faces() -> [Face; 2] {
+    [
+        Face::icon(Icon::Copy, "Copy"),
+        Face::icon(Icon::Check, "Copied"),
+    ]
+}
+
+/// A Copy button: `Copy` at rest, then a tick and `Copied` while `copied` is set, which the
+/// caller holds for [`tokens::motion::DONE_MS`]. The copy finishes at once, so there is no ring.
+/// Both faces are laid out, so it keeps its width. The caller adds `on_click`; a disabled button
+/// drops it, as a code block's does until its closing fence arrives.
+pub fn copy_button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    tone: Tone,
+    size: ControlSize,
+    copied: bool,
+    enabled: bool,
+) -> Button {
+    let [rest, done] = copy_faces();
+    let shown = if copied { &done } else { &rest };
+    let faces = [face_content(p, &rest, tone), face_content(p, &done, tone)];
+    let base = frame(id, size, enabled)
+        .accessibility_label(shown.text.clone())
+        .child(stack(faces, usize::from(copied)));
+    paint(p, base, tone, enabled)
+}
+
 /// Colors a framed control for where its action stands. One in flight keeps its rest colors and
 /// takes no hover or press look; it is working, not unavailable.
 fn finish(p: Palette, base: Button, tone: Tone, run: Run) -> Button {
@@ -560,15 +589,18 @@ pub fn muted(p: Palette, text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// What a callout says about the state it reports.
+/// What a callout says about the state it reports: a note, a warning, or an error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Callout {
+pub enum Callout {
     Note,
     Warning,
     Error,
 }
 
 impl Callout {
+    /// The three kinds, in the board's order.
+    pub const ALL: [Callout; 3] = [Callout::Note, Callout::Warning, Callout::Error];
+
     /// Reads the kind from the color a caller passes, so the screens keep their calls. Red is an
     /// error, amber and the near-cap color are a warning, and any other color is a note.
     fn from_color(p: Palette, color: u32) -> Self {
@@ -587,21 +619,16 @@ impl Callout {
     fn icon(self, p: Palette) -> (Icon, u32) {
         match self {
             Callout::Note => (Icon::Info, p.text_muted),
-            Callout::Warning => (Icon::TriangleAlert, p.signal),
-            Callout::Error => (Icon::TriangleAlert, p.danger),
+            Callout::Warning => (Icon::Warning, p.signal),
+            Callout::Error => (Icon::Warning, p.danger),
         }
     }
 }
 
-/// A notice on the surface color, with an icon that says whether it is a note, a warning or an
-/// error. `color` picks the kind; the text stays in the text color.
-pub fn banner(
-    p: Palette,
-    color: u32,
-    title: impl Into<SharedString>,
-    body: impl Into<SharedString>,
-) -> Div {
-    let (glyph, tint) = Callout::from_color(p, color).icon(p);
+/// The frame every callout shares: the surface color, the kind's icon on the first line, and the
+/// text in the text color after it.
+fn callout_frame(p: Palette, kind: Callout) -> Div {
+    let (glyph, tint) = kind.icon(p);
     let ui = tokens::text::UI;
     div()
         .flex()
@@ -615,14 +642,30 @@ pub fn banner(
         .text_size(px(ui.size))
         .line_height(px(ui.line))
         .child(icon(glyph, px(ICON_SIZE), tint).mt(px(CALLOUT_ICON_TOP)))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .min_w_0()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(title.into()))
-                .child(div().child(body.into())),
-        )
+}
+
+/// A callout as the board writes one: plain sentences, no title. An error says what happened,
+/// then what to do.
+pub fn callout(p: Palette, kind: Callout, text: impl Into<SharedString>) -> Div {
+    callout_frame(p, kind).child(div().min_w_0().child(text.into()))
+}
+
+/// A callout with a title over its body, for the screens that still name the notice. `color`
+/// picks the kind; the text stays in the text color.
+pub fn banner(
+    p: Palette,
+    color: u32,
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+) -> Div {
+    callout_frame(p, Callout::from_color(p, color)).child(
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title.into()))
+            .child(div().child(body.into())),
+    )
 }
 
 /// A card that groups one part of a session: checks, the diff, the landing.

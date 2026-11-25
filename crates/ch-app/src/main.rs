@@ -6,6 +6,7 @@ mod assets;
 mod brand;
 mod button_look;
 mod cells;
+mod copy;
 mod driver;
 mod first_run;
 mod gallery;

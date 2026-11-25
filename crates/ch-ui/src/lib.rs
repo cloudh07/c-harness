@@ -499,6 +499,48 @@ mod tests {
         }
     }
 
+    /// The board's promise under its ramp: text is 7:1 or better on every ground, muted and faint
+    /// text 4.5:1 or better. The grounds are the shell, the canvas and a raised card.
+    #[test]
+    fn text_meets_the_boards_ratios_on_every_ground() {
+        const TEXT: f64 = 7.0;
+        for (theme, p) in THEMES {
+            for (ground, bg) in [
+                ("shell", p.surface),
+                ("canvas", p.bg),
+                ("raised", p.elevated),
+            ] {
+                for (name, fg, min) in [
+                    ("text", p.text, TEXT),
+                    ("muted", p.text_muted, AA_TEXT),
+                    ("faint", p.text_faint, AA_TEXT),
+                ] {
+                    let ratio = contrast_ratio(fg, bg);
+                    assert!(
+                        ratio >= min,
+                        "{theme} {name} on {ground} is {ratio:.2}:1, needs {min}:1"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The board's ramp: closer is never darker, so the shell sits under the canvas and a raised
+    /// card is no darker than the canvas. In light both are white, as the board sets them, and the
+    /// card's edge sets it apart.
+    #[test]
+    fn closer_is_never_darker_in_either_theme() {
+        for (theme, p) in THEMES {
+            let [shell, canvas, raised] = [p.surface, p.bg, p.elevated].map(relative_luminance);
+            assert!(
+                shell < canvas && canvas <= raised,
+                "{theme}: {shell} {canvas} {raised}"
+            );
+        }
+        assert_eq!(LIGHT.bg, LIGHT.elevated);
+        assert!(relative_luminance(DARK.bg) < relative_luminance(DARK.elevated));
+    }
+
     #[test]
     fn every_status_reads_as_label_text_on_every_surface() {
         for (theme, p) in THEMES {

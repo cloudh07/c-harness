@@ -490,7 +490,7 @@ fn command_text(p: Palette, command: String) -> Div {
         .bg(rgb(p.bg))
         .font_family(MONO)
         .text_sm()
-        .child(icon(Icon::SquareTerminal, px(GLYPH - 2.0), p.text_muted))
+        .child(icon(Icon::Terminal, px(GLYPH - 2.0), p.text_muted))
         .child(SelectableText::new(
             "setup-verify-command",
             SharedString::from(command),

@@ -1,12 +1,14 @@
 //! The state page: the board's state matrix, one control per row held in each state with the
-//! state's name under it; the status chips, one per state the core reports; and controls that
+//! state's name under it; the status chips, one per state the core reports, and the board's open
+//! choice for a landed one; and controls that
 //! can be used: a segmented control, to see its thumb slide and its arrow keys, and the
 //! composer's prompt chips, to see their hover and press.
 
+use ch_core::SessionState;
 use ch_ui::{Palette, tokens};
 use gpui_kit::{AnyView, Div, IntoElement, ParentElement, Stateful, Styled, div, px};
 
-use super::{caption, side};
+use super::{caption, figure, inline, side};
 use crate::button_look::{Shown, Tone};
 use crate::parts::status_chip;
 use crate::seg;
@@ -18,10 +20,6 @@ const ROW_GAP: f32 = 14.0;
 const COLUMN_GAP: f32 = 24.0;
 /// Between a control and the name of the state it is held in.
 const LABEL_GAP: f32 = 6.0;
-/// Between the parts of a row that are not a matrix, such as the status chips.
-const INLINE_GAP: f32 = 8.0;
-/// Between a figure and its caption.
-const CAPTION_GAP: f32 = 8.0;
 
 /// The choices the board's matrix holds the segmented control on.
 const SEG_LABELS: [&str; 2] = ["Changes", "Checks"];
@@ -83,19 +81,15 @@ pub(super) fn column(
             statuses(p, reduce_motion),
             "The seven session states the core reports, in its order",
         ))
+        .child(figure(
+            p,
+            landed(p, reduce_motion),
+            "An open choice: a landed session stays neutral, as the current rule has it, or turns \
+             green. Green here would end the rule that green stays inside diffs.",
+        ))
         .child(eyebrow(p, "Live"))
         .child(div().flex().child(live))
         .child(prompts(p))
-}
-
-/// `body` with a small faint caption under it, as the board's figures have.
-fn figure(p: Palette, body: impl IntoElement, text: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(CAPTION_GAP))
-        .child(body)
-        .child(caption(p, text))
 }
 
 /// One control in every state, each over its name, wrapping as the board's matrix does.
@@ -131,6 +125,27 @@ fn statuses(p: Palette, reduce_motion: bool) -> Div {
         })
 }
 
+/// The board's open choice for a landed session: the neutral chip the app draws, then the same chip
+/// in the added colour, mark and word.
+fn landed(p: Palette, reduce_motion: bool) -> Div {
+    // Palette keeps some fields private, so the copy is made and then given its one change.
+    let mut green = p;
+    green.text_muted = p.success;
+    inline()
+        .child(status_chip(
+            "landed-neutral",
+            p,
+            SessionState::Landed,
+            reduce_motion,
+        ))
+        .child(status_chip(
+            "landed-green",
+            green,
+            SessionState::Landed,
+            reduce_motion,
+        ))
+}
+
 /// The composer's prompt chips, ready to be pressed.
 fn prompts(p: Palette) -> Div {
     PROMPTS
@@ -139,9 +154,4 @@ fn prompts(p: Palette) -> Div {
         .fold(inline(), |row, (i, text)| {
             row.child(prompt_chip(p, ("prompt-live", i), text, Run::Ready))
         })
-}
-
-/// A row that wraps, its parts centred on one line, as the board's inline figures are.
-fn inline() -> Div {
-    div().flex().flex_wrap().items_center().gap(px(INLINE_GAP))
 }

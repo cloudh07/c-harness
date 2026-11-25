@@ -7,17 +7,25 @@
 //! writes that to the path as it runs and when the window closes. See [`trace`].
 //!
 //! With `--gallery-page=buttons` it shows the button page instead, [`buttons`]: every tone in
-//! every state, the sizes, and the callouts. With `--gallery-page=cells` it shows the nine-cell
-//! mark, [`cells`]: every state in every size, the stills shown when motion is reduced, and the
-//! rows of cells for the context meter, a risk level and a trace's steps.
+//! every state, the sizes, and the Copy button's done face, held and live. With
+//! `--gallery-page=cells` it shows the nine-cell mark, [`cells`]: the board's alphabet of states,
+//! every state in every size, the stills shown when motion is reduced, and the rows of cells for
+//! the context meter, a risk level and a trace's steps.
 //!
 //! With `--gallery-page=states` it shows the state matrix, [`states`]: each control held in
-//! every state, a status chip for each session state, and a segmented control and the prompt
-//! chips, which can be used.
+//! every state, a status chip for each session state, the board's open choice for a landed chip,
+//! and a segmented control and the prompt chips, which can be used.
+//!
+//! With `--gallery-page=parts` it shows the small parts, [`parts`]: skeleton, key caps, chips,
+//! meters, callouts, the chip for what waits for the core, the board's icons and the small mark.
+//! With `--gallery-page=colors` it shows the colour system, [`colors`]: the neutral ramp, the
+//! three hues, where each role may and may not appear, and the session states in one line.
 
 mod buttons;
 mod cells;
+mod colors;
 mod lab;
+mod parts;
 mod states;
 mod trace;
 
@@ -27,11 +35,12 @@ use ch_ui::ring::{LG, MD, SM};
 use ch_ui::{DARK, LIGHT, Palette, tokens};
 use gpui_kit::{
     AnyView, App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, Result, SharedString, Stateful, Styled, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, div, px, rgb, size,
+    Render, Result, SharedString, Stateful, StatefulInteractiveElement, Styled, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, px, rgb, size,
 };
 
 use crate::assets::Icon;
+use crate::copy::CopyButton;
 use crate::ring::{in_flight, ring, still};
 use crate::seg::Segmented;
 use crate::widgets::{Face, Run, Tone, busy_button, eyebrow};
@@ -41,13 +50,22 @@ use trace::Recorder;
 pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
-/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells` or `states`.
+/// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`
+/// or `colors`.
 const PAGE_PREFIX: &str = "--gallery-page=";
+/// What the live Copy button on the button page puts on the clipboard.
+const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
 
 const WIDTH: f32 = 1366.0;
 const HEIGHT: f32 = 768.0;
 /// As wide as the review panel, where a line that names work in flight wraps.
 const NARROW: f32 = 288.0;
+/// The board's spacing for figures: across and down between figures, between a figure and its
+/// caption, and between the parts of an inline figure.
+const SPECS_GAP_X: f32 = 24.0;
+const SPECS_GAP_Y: f32 = 20.0;
+const CAPTION_GAP: f32 = 8.0;
+const INLINE_GAP: f32 = 8.0;
 
 /// What the gallery window shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +74,8 @@ enum Page {
     Buttons,
     Cells,
     States,
+    Parts,
+    Colors,
 }
 
 impl Page {
@@ -73,8 +93,11 @@ impl Page {
             "buttons" => Ok(Page::Buttons),
             "cells" => Ok(Page::Cells),
             "states" => Ok(Page::States),
+            "parts" => Ok(Page::Parts),
+            "colors" => Ok(Page::Colors),
             other => Err(format!(
-                "no gallery page is called \"{other}\"; the pages are rings, buttons, cells and states"
+                "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
+                 states, parts and colors"
             )),
         }
     }
@@ -108,7 +131,23 @@ pub fn open(cx: &mut App) -> Result<()> {
                     )
                 })
             });
-            Gallery { trace, page, live }
+            let copy = [LIGHT, DARK].map(|p| {
+                cx.new(|_| {
+                    CopyButton::new(
+                        "copy-live",
+                        p,
+                        COPY_SAMPLE,
+                        Tone::Plain,
+                        tokens::button::MEDIUM,
+                    )
+                })
+            });
+            Gallery {
+                trace,
+                page,
+                live,
+                copy,
+            }
         })
     })
     .map(drop)
@@ -144,6 +183,8 @@ struct Gallery {
     page: Page,
     /// A segmented control in each theme, light then dark, that can be used on the state page.
     live: [Entity<Segmented>; 2],
+    /// A Copy button in each theme, light then dark, that can be pressed on the button page.
+    copy: [Entity<CopyButton>; 2],
 }
 
 impl Render for Gallery {
@@ -154,9 +195,21 @@ impl Render for Gallery {
             (None, Page::Rings) => window
                 .child(column("light", LIGHT))
                 .child(column("dark", DARK)),
-            (None, Page::Buttons) => window
-                .child(buttons::column("light", LIGHT))
-                .child(buttons::column("dark", DARK)),
+            (None, Page::Buttons) => {
+                let [light, dark] = self.copy.clone().map(AnyView::from);
+                window
+                    .child(buttons::column("light", LIGHT, light))
+                    .child(buttons::column("dark", DARK, dark))
+            }
+            (None, Page::Parts) => window
+                .child(parts::column("light", LIGHT))
+                .child(parts::column("dark", DARK)),
+            (None, Page::Colors) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(colors::column("light", LIGHT, reduce_motion))
+                    .child(colors::column("dark", DARK, reduce_motion))
+            }
             (None, Page::Cells) => {
                 let reduce_motion = cx.reduce_motion();
                 window
@@ -189,6 +242,32 @@ fn cell(width: f32, child: impl IntoElement) -> Div {
     div().w(px(width)).flex().items_center().child(child)
 }
 
+/// `body` with a small faint caption under it, as the board's figures have.
+fn figure(p: Palette, body: impl IntoElement, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(CAPTION_GAP))
+        .child(body)
+        .child(caption(p, text))
+}
+
+/// Figures side by side, wrapping onto new lines, as the board's rows of specimens are.
+fn specs() -> Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_start()
+        .gap_x(px(SPECS_GAP_X))
+        .gap_y(px(SPECS_GAP_Y))
+}
+
+/// A row that wraps, its parts centred on one line, as the board's inline figures are.
+fn inline() -> Div {
+    div().flex().flex_wrap().items_center().gap(px(INLINE_GAP))
+}
+
 /// One theme's share of the window, with nothing in it yet.
 fn side(id: &'static str, p: Palette) -> Stateful<Div> {
     div()
@@ -197,6 +276,7 @@ fn side(id: &'static str, p: Palette) -> Stateful<Div> {
         .flex_col()
         .flex_1()
         .min_w_0()
+        .overflow_y_scroll()
         .gap_3()
         .p_6()
         .bg(rgb(p.bg))
@@ -349,12 +429,23 @@ mod tests {
             Page::from_args(args(&["--gallery-page=states"])),
             Ok(Page::States)
         );
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=parts"])),
+            Ok(Page::Parts)
+        );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=colors"])),
+            Ok(Page::Colors)
+        );
     }
 
     #[test]
     fn an_unknown_page_is_an_error_that_names_the_pages() {
         let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
         assert!(err.contains("\"button\""), "{err}");
-        assert!(err.contains("rings, buttons, cells and states"), "{err}");
+        assert!(
+            err.contains("rings, buttons, cells, states, parts and colors"),
+            "{err}"
+        );
     }
 }

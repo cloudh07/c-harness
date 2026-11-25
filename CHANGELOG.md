@@ -270,6 +270,23 @@ Notable changes to C-Harness. The format follows
   word, and Landed stays neutral. The gallery's states page now names
   each state under the control, as the board does, and adds the plain button, the prompt chip,
   the seven status chips and the composer's three prompt chips to try. No screen uses them yet.
+- `ch-app`: the design board's sixteen icons (check, close, chevrons, plus, terminal, edit,
+  settings, sidebar, stop, send, copy, undo, info, warning and branch) replace the Lucide icon
+  for each of those concepts. They are drawn for C-Harness on a 16 px grid and are under the
+  project's own license; the Lucide icons stay for what the board does not draw. The sidebar
+  header's mark is the board's small mark: three open arcs in the text, muted and faint colors
+  instead of the brand colors. Callouts can now be written as plain sentences without a title.
+  New small parts: a key cap, a skeleton for the session list at start-up, a dashed chip for
+  what the session model cannot report yet, and a Copy button that says `Copied` for two
+  seconds. No screen uses the new parts yet.
+- `ch-app`: the developer gallery has two more pages. `--gallery-page=parts` shows the
+  skeleton, key caps, chips, context meters, the three callouts, the board's icons and the small
+  mark. `--gallery-page=colors` shows the neutral ramp, the three hues, a table of where each
+  role may and may not appear, and the seven session states in one line with the context
+  warning. The cells page now opens with the board's alphabet of states, and the button page
+  shows the Copy button held on `Copied`, at rest, and live.
+- `ch-ui`: tests hold the board's contrast targets on every ground in both themes (text 7:1,
+  muted and faint text 4.5:1) and that a closer surface is never darker than the one behind it.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the
