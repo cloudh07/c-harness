@@ -17,6 +17,7 @@ mod outbound_view;
 mod panels;
 mod parts;
 mod preflight;
+mod reply_rows;
 mod ring;
 mod seg;
 mod session_row;

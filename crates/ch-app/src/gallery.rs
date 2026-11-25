@@ -26,7 +26,9 @@
 //! marker in each of its states and the tool row running, through, failed and open. With
 //! `--gallery-page=activity` it shows the activity line in each state the board draws and the
 //! card a new session opens on, [`activity`]. With `--gallery-page=traces` it shows a turn's
-//! steps under their header, folded and open, with the tape of cells, [`traces`].
+//! steps under their header, folded and open, with the tape of cells, [`traces`]. With
+//! `--gallery-page=reply` it shows the prompt bubble and the reply as it arrives, finishes, stops
+//! and fails, with its code blocks, [`reply`].
 
 mod activity;
 mod buttons;
@@ -34,6 +36,7 @@ mod cells;
 mod colors;
 mod lab;
 mod parts;
+mod reply;
 mod rows;
 mod states;
 mod thread_lines;
@@ -63,7 +66,7 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity` or `traces`.
+/// `colors`, `rows`, `lines`, `activity`, `traces` or `reply`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -92,6 +95,7 @@ enum Page {
     Lines,
     Activity,
     Traces,
+    Reply,
 }
 
 impl Page {
@@ -115,9 +119,10 @@ impl Page {
             "lines" => Ok(Page::Lines),
             "activity" => Ok(Page::Activity),
             "traces" => Ok(Page::Traces),
+            "reply" => Ok(Page::Reply),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts, colors, rows, lines, activity and traces"
+                 states, parts, colors, rows, lines, activity, traces and reply"
             )),
         }
     }
@@ -278,6 +283,12 @@ impl Render for Gallery {
                 window
                     .child(traces::column("light", LIGHT, reduce_motion))
                     .child(traces::column("dark", DARK, reduce_motion))
+            }
+            (None, Page::Reply) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(reply::column("light", LIGHT, reduce_motion))
+                    .child(reply::column("dark", DARK, reduce_motion))
             }
         }
     }
@@ -521,6 +532,10 @@ mod tests {
             Page::from_args(args(&["--gallery-page=traces"])),
             Ok(Page::Traces)
         );
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=reply"])),
+            Ok(Page::Reply)
+        );
     }
 
     #[test]
@@ -529,7 +544,8 @@ mod tests {
         assert!(err.contains("\"button\""), "{err}");
         assert!(
             err.contains(
-                "rings, buttons, cells, states, parts, colors, rows, lines, activity and traces"
+                "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces and \
+                 reply"
             ),
             "{err}"
         );

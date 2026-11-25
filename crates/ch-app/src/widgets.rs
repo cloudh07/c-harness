@@ -21,7 +21,8 @@ pub const MONO: &str = "Menlo";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub const MONO: &str = "DejaVu Sans Mono";
 
-const SELECTION_ALPHA: f32 = 0.35;
+/// How strongly selected text takes the accent behind it.
+pub(crate) const SELECTION_ALPHA: f32 = 0.35;
 /// An icon beside a button label.
 const LABEL_ICON: f32 = 14.0;
 /// An icon alone in a square button.
@@ -37,7 +38,7 @@ const CALLOUT_PAD_Y: f32 = 10.0;
 /// Drops a callout's icon onto its first line of text.
 const CALLOUT_ICON_TOP: f32 = 2.0;
 
-fn hsla(hex: u32) -> Hsla {
+pub(crate) fn hsla(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
@@ -164,6 +165,15 @@ pub fn drop_shadows(list: &[Shadow]) -> Vec<BoxShadow> {
 /// background; one on a surface or a card says so with this.
 pub fn on_ground(button: Button, p: Palette, ground: u32) -> Button {
     button.focus_visible(move |s| s.shadow(focus_ring(p, ground)))
+}
+
+/// Keeps a button out of sight until the pointer is over `group` or the button has keyboard
+/// focus, as a finished reply's Copy does. Focus brings the ring with it.
+pub(crate) fn shown_on_hover(button: Button, p: Palette, group: &'static str) -> Button {
+    button
+        .opacity(0.0)
+        .group_hover(group, |s| s.opacity(1.0))
+        .focus_visible(move |s| s.opacity(1.0).shadow(focus_ring(p, p.bg)))
 }
 
 /// Rest colors, and the hover, press and focus styles of a button that can be used.

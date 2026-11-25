@@ -338,6 +338,17 @@ Notable changes to C-Harness. The format follows
   two kinds of work, counts the calls (`3 tool calls`). An edit step can show the lines it
   added and removed. `--gallery-page=traces` shows the board's ten traces; the ones that need
   the core to name a file or a command carry the dashed chip.
+- `ch-app`: the agent's reply cut into prose and code blocks, in the developer gallery for now.
+  Prose is selectable Markdown in the thread's type, with inline code in a small surface box
+  and lists indented as the board draws them. A fenced code block is a block from its first
+  line: a header names its language or file and holds Copy, which waits for the closing fence,
+  and long lines scroll sideways instead of wrapping. While the reply arrives, the activity line
+  says `Writing` and no cursor glyph sits in the text; a finished reply shows Copy on hover or
+  focus; a stopped one keeps its text and says so; one that failed mid-reply says what happened,
+  what is kept and what to do. Links open only when they go to the web and hold nothing a URL
+  never holds raw, such as a space or a quote; images are never fetched and raw HTML shows as
+  text. `--gallery-page=reply` shows the board's five reply
+  blocks and a prompt with its finished reply.
 - `ch-app`: Ctrl N starts a new session and Ctrl , opens Settings (⌘ N and ⌘ , on macOS), and
   the sidebar prints both keys beside what they do. Ctrl N does nothing while the agent is at
   work, as the button is off then. New session's tooltip says what ending the open session

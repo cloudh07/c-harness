@@ -37,18 +37,26 @@ pub mod bubble {
 
 /// The agent's reply: paragraphs, lists and code blocks.
 pub mod reply {
-    use super::{TextStyle, text};
+    use super::{TextStyle, radius, text};
 
     pub const PAD_X: f32 = 8.0;
     pub const TEXT: TextStyle = text::PROSE;
-    /// Above a list, under the paragraph that leads into it.
-    pub const LIST_TOP: f32 = 6.0;
+    /// Inline code: 13 px code type, set one line tall, in a surface box this far beside and
+    /// over its words. The prose keeps its own line height around it.
+    pub const CODE_SIZE: f32 = 13.0;
+    pub const CODE_PAD_X: f32 = 5.0;
+    pub const CODE_PAD_Y: f32 = 2.0;
+    pub const CODE_RADIUS: f32 = radius::KEY;
     /// From the reply's edge to a list item's text; the bullet hangs in it.
     pub const LIST_INDENT: f32 = 20.0;
     /// Between a paragraph and a code block, and between a reply and the line under it.
     pub const BLOCK_GAP: f32 = 8.0;
     /// Above the Copy button that closes a finished reply.
     pub const FOOT_TOP: f32 = 4.0;
+
+    // Inline code is smaller than the prose, and its padded box stays inside the prose line.
+    const _: () = assert!(CODE_SIZE < TEXT.size);
+    const _: () = assert!(CODE_PAD_Y * 2.0 + CODE_SIZE <= TEXT.line);
 }
 
 /// A fenced code block in a reply: a header with the language and Copy, then the code.
@@ -293,6 +301,14 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
+    }
+
+    #[test]
+    fn inline_code_takes_the_key_radius_and_a_box_wider_than_tall() {
+        assert!(close(reply::CODE_RADIUS, radius::KEY));
+        assert!(close(reply::CODE_PAD_X, 5.0));
+        assert!(close(reply::CODE_PAD_Y, 2.0));
+        assert!(close(reply::CODE_SIZE, 13.0));
     }
 
     #[test]

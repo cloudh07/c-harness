@@ -160,8 +160,8 @@ pub fn trace(
     })
 }
 
-/// An element id under `id`, for one part of a trace.
-fn part(id: &ElementId, name: impl Into<SharedString>) -> ElementId {
+/// An element id under `id`, for one part of a trace or a reply.
+pub(crate) fn part(id: &ElementId, name: impl Into<SharedString>) -> ElementId {
     ElementId::NamedChild(Arc::new(id.clone()), name.into())
 }
 

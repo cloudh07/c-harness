@@ -8,6 +8,7 @@ mod failure;
 mod labels;
 mod land;
 mod place;
+mod reply;
 mod sidebar;
 mod status;
 mod tool_words;
@@ -20,6 +21,7 @@ pub use land::{
     pr_link_allowed,
 };
 pub use place::{Place, Sandbox, elide_middle, last_folder};
+pub use reply::{Block, Code, blocks};
 pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 pub use tool_words::Action;
