@@ -538,6 +538,22 @@ pub fn specimen(
     })
 }
 
+/// A text button held in one state for the gallery, as wide as the live one: unlike
+/// [`specimen`] it lays out only its words, so it sits in a row where the live button would.
+pub fn held_button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    text: &'static str,
+    tone: Tone,
+    size: ControlSize,
+    shown: Shown,
+) -> Button {
+    let id = id.into();
+    hold(p, tone, shown, |run| {
+        frame(id.clone(), size, run == Run::Ready).child(label(text))
+    })
+}
+
 /// A labelled input. The input draws its own text; this draws the box around it.
 pub fn field(
     p: Palette,

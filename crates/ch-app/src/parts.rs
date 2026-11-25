@@ -9,12 +9,12 @@ use ch_ui::Palette;
 use ch_ui::cell_row::{self, Risk, Row};
 use ch_ui::tokens;
 use gpui_kit::{
-    AnyElement, Div, ElementId, FontFeatures, FontWeight, IntoElement, ParentElement, SharedString,
-    Styled, div, px, rgb,
+    AnyElement, Div, ElementId, FontFeatures, FontWeight, ParentElement, SharedString, Styled, div,
+    px, rgb,
 };
 
 use crate::cells::{cells, mark};
-use crate::ring::{ring, still};
+use crate::ring::turning;
 use crate::view_model::{StatusMark, status_color, status_mark, status_word};
 
 /// The space between the meter's cells and its words.
@@ -108,10 +108,7 @@ pub fn lead(
             ch_ui::cells::ROW.side(),
             reduce_motion,
         ),
-        StatusMark::Ring if reduce_motion => {
-            still(ch_ui::ring::SM, p.text_muted).into_any_element()
-        }
-        StatusMark::Ring => ring(id, ch_ui::ring::SM, p.text_muted).into_any_element(),
+        StatusMark::Ring => turning(id, ch_ui::ring::SM, p.text_muted, reduce_motion),
     }
 }
 

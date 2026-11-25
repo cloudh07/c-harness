@@ -24,6 +24,7 @@ mod session_view;
 mod settings;
 mod settings_view;
 mod sidebar;
+mod thread_rows;
 mod view_model;
 mod widgets;
 

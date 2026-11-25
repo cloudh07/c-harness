@@ -45,6 +45,15 @@ pub fn still(size: f32, color: u32) -> Div {
     slot(size).child(frame(color, arc(0.0)))
 }
 
+/// A ring that turns, or holds its first frame when the system asks for less motion.
+pub fn turning(id: impl Into<ElementId>, size: f32, color: u32, reduce_motion: bool) -> AnyElement {
+    if reduce_motion {
+        still(size, color).into_any_element()
+    } else {
+        ring(id, size, color).into_any_element()
+    }
+}
+
 /// The glyph for `status`, or the ring while that status is running.
 pub fn status_or_ring(
     p: Palette,

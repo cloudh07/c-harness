@@ -22,7 +22,12 @@
 //! three hues, where each role may and may not appear, and the session states in one line.
 //! With `--gallery-page=rows` it shows the session row, [`rows`]: the board's row in every
 //! session state and every look, and a list that can be clicked to watch the selection glide.
+//! With `--gallery-page=lines` it shows the thread's lines, [`thread_lines`]: the checkpoint
+//! marker in each of its states and the tool row running, through, failed and open. With
+//! `--gallery-page=activity` it shows the activity line in each state the board draws and the
+//! card a new session opens on, [`activity`].
 
+mod activity;
 mod buttons;
 mod cells;
 mod colors;
@@ -30,6 +35,7 @@ mod lab;
 mod parts;
 mod rows;
 mod states;
+mod thread_lines;
 mod trace;
 
 use std::path::PathBuf;
@@ -44,6 +50,7 @@ use gpui_kit::{
 
 use crate::assets::Icon;
 use crate::copy::CopyButton;
+use crate::parts::core_chip;
 use crate::ring::{in_flight, ring, still};
 use crate::seg::Segmented;
 use crate::widgets::{Face, Run, Tone, busy_button, eyebrow};
@@ -54,7 +61,7 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors` or `rows`.
+/// `colors`, `rows`, `lines` or `activity`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -80,6 +87,8 @@ enum Page {
     Parts,
     Colors,
     Rows,
+    Lines,
+    Activity,
 }
 
 impl Page {
@@ -100,9 +109,11 @@ impl Page {
             "parts" => Ok(Page::Parts),
             "colors" => Ok(Page::Colors),
             "rows" => Ok(Page::Rows),
+            "lines" => Ok(Page::Lines),
+            "activity" => Ok(Page::Activity),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts, colors and rows"
+                 states, parts, colors, rows, lines and activity"
             )),
         }
     }
@@ -246,6 +257,18 @@ impl Render for Gallery {
                     .child(rows::column("light", LIGHT, light, reduce_motion))
                     .child(rows::column("dark", DARK, dark, reduce_motion))
             }
+            (None, Page::Lines) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(thread_lines::column("light", LIGHT, reduce_motion))
+                    .child(thread_lines::column("dark", DARK, reduce_motion))
+            }
+            (None, Page::Activity) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(activity::column("light", LIGHT, reduce_motion))
+                    .child(activity::column("dark", DARK, reduce_motion))
+            }
         }
     }
 }
@@ -274,6 +297,18 @@ fn figure(p: Palette, body: impl IntoElement, text: impl Into<SharedString>) -> 
         .gap(px(CAPTION_GAP))
         .child(body)
         .child(caption(p, text))
+}
+
+/// A figure whose caption ends with the chip for what waits for the core, as the board marks a
+/// specimen the session model cannot give the words for yet.
+fn core_figure(p: Palette, body: impl IntoElement, text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(CAPTION_GAP))
+        .child(body)
+        .child(inline().child(caption(p, text)).child(core_chip(p)))
 }
 
 /// Figures side by side, wrapping onto new lines, as the board's rows of specimens are.
@@ -464,6 +499,14 @@ mod tests {
             Page::from_args(args(&["c-harness", FLAG, "--gallery-page=rows"])),
             Ok(Page::Rows)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=lines"])),
+            Ok(Page::Lines)
+        );
+        assert_eq!(
+            Page::from_args(args(&["c-harness", FLAG, "--gallery-page=activity"])),
+            Ok(Page::Activity)
+        );
     }
 
     #[test]
@@ -471,7 +514,7 @@ mod tests {
         let err = Page::from_args(args(&["--gallery-page=button"])).unwrap_err();
         assert!(err.contains("\"button\""), "{err}");
         assert!(
-            err.contains("rings, buttons, cells, states, parts, colors and rows"),
+            err.contains("rings, buttons, cells, states, parts, colors, rows, lines and activity"),
             "{err}"
         );
     }

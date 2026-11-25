@@ -314,6 +314,19 @@ Notable changes to C-Harness. The format follows
   now rests under Earlier instead of Needs you. While the folder is still searched for sessions
   an earlier run left, a skeleton stands under the list. Settings sits at the foot, with Finish
   setup beside it until setup is done. The old Inbox counts are gone; the groups say the same.
+- `ch-app`: the thread's lines as the board draws them, in the developer gallery for now. A tool
+  row is 28 px tall: the tool's icon in the faint color, or the ring while it runs, a sentence
+  that says what the tool did (`Ran a shell command`, `Searched the files`), and at the end its
+  time, `Done`, or the failure in red. An open row unfolds its output below in code type, and a
+  line too wide for the thread scrolls across. A checkpoint marker is one faint line above its
+  prompt: a notch, `Checkpoint 2 before this prompt`, a hairline and a small Restore button;
+  while it restores the ring takes the notch's place and the button goes. The line at the foot
+  of a turn in flight shows the nine-cell mark for what the turn is doing, a sentence and the
+  time so far; an approval holds all nine cells amber and still. A new session opens on a card
+  with the large mark at rest, `Describe the task to start`, and the three marks worth knowing.
+  `--gallery-page=lines` and `--gallery-page=activity` show each specimen; the ones that need
+  the core to name the command or report thinking carry the dashed chip. With reduced motion
+  the rings in these lines hold still.
 - `ch-app`: Ctrl N starts a new session and Ctrl , opens Settings (⌘ N and ⌘ , on macOS), and
   the sidebar prints both keys beside what they do. Ctrl N does nothing while the agent is at
   work, as the button is off then. New session's tooltip says what ending the open session
