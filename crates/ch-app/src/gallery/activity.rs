@@ -6,7 +6,7 @@ use ch_ui::cells::State;
 use gpui_kit::{Div, ParentElement, SharedString, Stateful, Styled, div, px};
 
 use super::{core_figure, figure, side, specs};
-use crate::thread_rows::{activity, empty_thread};
+use crate::thread_rows::{Elapsed, activity, empty_thread};
 use crate::widgets::eyebrow;
 
 /// The empty thread's specimen width.
@@ -100,7 +100,8 @@ fn lines(p: Palette, reduce_motion: bool) -> Div {
             p,
             line.state,
             line.words,
-            line.elapsed.map(SharedString::from),
+            line.elapsed
+                .map(|time| Elapsed::Fixed(SharedString::from(time))),
             reduce_motion,
         );
         if line.waits_for_core {

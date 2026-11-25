@@ -3,22 +3,22 @@
 
 use ch_core::SessionState;
 use ch_ui::ring::MD;
+use ch_ui::thread::column as thread_column;
 use ch_ui::{Palette, Status};
-use gpui_kit::base::SelectableText;
 use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, px, rgb};
 
-use super::{CONTENT_WIDTH, Live, OpenSettings, Phase, SessionView, list};
+use super::{Live, OpenSettings, Phase, SessionView, list, now};
 use crate::assets::{Icon, icon};
 use crate::brand;
 use crate::panels;
+use crate::reply_rows::{End, prompt_bubble, reply_view};
 use crate::ring::in_flight;
-use crate::view_model::{EMPTY_RUN_NOTE, last_chars};
+use crate::view_model::EMPTY_RUN_NOTE;
 use crate::widgets::{Tone, banner, button, card, muted};
 
 const MARK_SIZE: f32 = 48.0;
 const INLINE_ICON: f32 = 14.0;
 const INTRO_WIDTH: f32 = 520.0;
-const BUBBLE_SHARE: f32 = 0.8;
 
 impl SessionView {
     pub(super) fn body(&self, cx: &mut Context<Self>) -> Div {
@@ -29,7 +29,7 @@ impl SessionView {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(bubble(p, prompt))
+                .child(prompt_bubble("launch-prompt", p, prompt.clone()))
                 .child(working(p, "Checking the runner and creating the worktree.")),
             Phase::Resuming { .. } => div().flex().flex_col().gap_4().child(working(
                 p,
@@ -39,7 +39,7 @@ impl SessionView {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(bubble(p, prompt))
+                .child(prompt_bubble("failed-prompt", p, prompt.clone()))
                 .child(banner(
                     p,
                     p.status(Status::Error),
@@ -123,10 +123,8 @@ impl SessionView {
     fn live_thread(&self, live: &Live, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let session = live.driver.session();
-        let state = session.state();
-        let waiting = matches!(state, SessionState::Starting | SessionState::Running)
-            && !live.driver.closed();
-        let ask_review = state == SessionState::NeedsReview && !self.review_open;
+        let reduce_motion = cx.reduce_motion();
+        let ask_review = session.state() == SessionState::NeedsReview && !self.review_open;
         let landing = if self.review_open {
             None
         } else {
@@ -137,19 +135,15 @@ impl SessionView {
             .flex_col()
             .gap_4()
             .children((live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))))
-            .children(
-                live.turns
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (prompt, reply))| turn(p, format!("turn-{i}"), prompt, reply, false)),
-            )
-            .children(current_turn(p, live, waiting))
+            .children(live.turns.iter().enumerate().map(|(i, (prompt, reply))| {
+                let end = (!reply.is_empty()).then_some(End::Complete { held: false });
+                turn(p, &format!("turn-{i}"), prompt, reply, end, reduce_motion)
+            }))
+            .children(current_turn(p, live, reduce_motion))
             .children(
                 (session.run_was_empty() && session.checkpoints_on())
                     .then(|| muted(p, EMPTY_RUN_NOTE)),
             )
-            .children(panels::retrying(p, session.retrying()))
-            .children(panels::first_reply(p, live.driver.first_reply_late()))
             .children(panels::failure(p, session.failure()))
             .children(panels::warnings(p, session.warnings()))
             .children(panels::notices(p, session.notices()))
@@ -197,20 +191,27 @@ impl SessionView {
     }
 }
 
-/// The turn in progress. A resumed session has none until the first prompt, only a line while
-/// the earlier conversation loads.
-fn current_turn(p: Palette, live: &Live, waiting: bool) -> Option<Div> {
+/// The turn in progress. A resumed session has none until the first prompt: only a line while
+/// the earlier conversation loads, or the activity line while the agent is still on a turn it
+/// began before the resume.
+fn current_turn(p: Palette, live: &Live, reduce_motion: bool) -> Option<Div> {
+    let id = "turn-now";
     let reply = live.driver.reply();
     if live.prompt.is_empty() && reply.is_empty() {
-        return (live.driver.loading_history() && !live.driver.closed())
-            .then(|| working(p, "Loading the earlier conversation."));
+        if live.driver.loading_history() && !live.driver.closed() {
+            return Some(working(p, "Loading the earlier conversation."));
+        }
+        return now::end(live)
+            .filter(|end| matches!(end, End::Going(_)))
+            .map(|end| turn(p, id, "", "", Some(end), reduce_motion));
     }
     Some(turn(
         p,
-        "turn-now".to_string(),
+        id,
         &live.prompt,
         reply,
-        waiting,
+        now::end(live),
+        reduce_motion,
     ))
 }
 
@@ -222,41 +223,28 @@ fn hidden_note(hidden: usize) -> String {
     }
 }
 
-/// One prompt and its reply. A turn read back from omp may have no prompt, e.g. after
-/// compaction.
-fn turn(p: Palette, id: String, prompt: &str, reply: &str, waiting: bool) -> Div {
-    let (shown, clipped) = last_chars(reply, panels::SHOWN_CHARS);
-    let body = if !shown.is_empty() {
-        div()
-            .text_sm()
-            .child(SelectableText::new(id, shown.to_string()))
-    } else if waiting {
-        working(p, "The agent is working.")
-    } else {
-        muted(p, "No reply.")
-    };
+/// One prompt and its reply, ended the way `end` says; `None` when it settled with no text. A
+/// turn read back from omp may have no prompt, e.g. after compaction.
+fn turn(
+    p: Palette,
+    id: &str,
+    prompt: &str,
+    reply: &str,
+    end: Option<End>,
+    reduce_motion: bool,
+) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap_2()
-        .children((!prompt.is_empty()).then(|| bubble(p, prompt)))
-        .children(clipped.then(|| muted(p, "Only the end of this reply is shown.")))
-        .child(body)
-        .children((waiting && !shown.is_empty()).then(|| working(p, "Still working.")))
-}
-
-fn bubble(p: Palette, prompt: &str) -> Div {
-    div()
-        .self_end()
-        .max_w(px(CONTENT_WIDTH * BUBBLE_SHARE))
-        .px_4()
-        .py_2()
-        .rounded_xl()
-        .border_1()
-        .border_color(rgb(p.border))
-        .bg(rgb(p.elevated))
-        .text_sm()
-        .child(prompt.to_string())
+        .gap(px(thread_column::GAP))
+        .children(
+            (!prompt.is_empty())
+                .then(|| prompt_bubble(format!("{id}/prompt"), p, prompt.to_owned())),
+        )
+        .child(match end {
+            Some(end) => reply_view(format!("{id}/reply"), p, reply, end, reduce_motion),
+            None => muted(p, "No reply."),
+        })
 }
 
 fn working(p: Palette, text: &'static str) -> Div {

@@ -4,10 +4,11 @@
 
 use ch_ui::Palette;
 use ch_ui::thread::column as thread_column;
-use gpui_kit::{Div, IntoElement, ParentElement, Stateful, Styled, div, px};
+use gpui_kit::{Div, ElementId, IntoElement, ParentElement, Stateful, Styled, div, px};
 
 use super::{figure, side, specs};
-use crate::reply_rows::{End, prompt_bubble, reply_view};
+use crate::reply_rows::{Doing, End, prompt_bubble, reply_view};
+use crate::view_model::{Signals, now};
 use crate::widgets::eyebrow;
 
 /// The board's width for a reply specimen.
@@ -34,6 +35,15 @@ struct Specimen {
     end: End,
 }
 
+/// The line under a reply arriving, as the session screen makes it. Writing has no clock.
+fn writing() -> End {
+    let line = now(&Signals {
+        writing: true,
+        ..Signals::default()
+    });
+    End::Going(Doing::new(line, |since| ElementId::from(since.to_owned())))
+}
+
 /// The board's five reply blocks in its order.
 fn specimens() -> [Specimen; 5] {
     [
@@ -41,14 +51,14 @@ fn specimens() -> [Specimen; 5] {
             caption: "Writing: no cursor glyph in the text, the activity line carries the state",
             text: "The test races the checkpoint writer. `restore()` reads the manifest before \
                    the writer has renamed its temporary",
-            end: End::Writing,
+            end: writing(),
         },
         Specimen {
             caption: "Writing a code block: it is a block from its first line; Copy waits for the \
                       closing fence",
             text: "The fix waits for the writer first:\n```rust\nself.writer.settled().await?;\n\
                    let manifest = Manifest::read(",
-            end: End::Writing,
+            end: writing(),
         },
         Specimen {
             caption: "Complete: selectable text; Copy shows on hover or focus",
@@ -116,6 +126,8 @@ fn in_thread(p: Palette, reduce_motion: bool) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
+    use ch_ui::cells::State;
+
     use super::*;
     use crate::view_model::{Block, blocks};
 
@@ -133,12 +145,17 @@ mod tests {
                 "Failed mid-reply: what happened, what is kept, what to do",
             ]
         );
-        let ends: Vec<End> = specimens().iter().map(|s| s.end).collect();
+        let ends: Vec<End> = specimens().into_iter().map(|s| s.end).collect();
+        let writing = End::Going(Doing {
+            state: State::Writing,
+            words: "Writing".into(),
+            elapsed: None,
+        });
         assert_eq!(
             ends,
             [
-                End::Writing,
-                End::Writing,
+                writing.clone(),
+                writing,
                 End::Complete { held: true },
                 End::Stopped,
                 End::Failed,

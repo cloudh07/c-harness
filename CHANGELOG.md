@@ -349,6 +349,15 @@ Notable changes to C-Harness. The format follows
   never holds raw, such as a space or a quote; images are never fetched and raw HTML shows as
   text. `--gallery-page=reply` shows the board's five reply
   blocks and a prompt with its finished reply.
+- `ch-app`: the session's thread draws each prompt in the board's bubble and each reply as
+  prose and code blocks. The turn in flight ends with the nine-cell activity line saying what
+  the agent is doing: waiting for your answer, retrying (with omp's count and the first line of
+  its reason), waiting for the first reply and then saying when that runs late, running a tool,
+  writing, or working. Lines worth timing show the time so far, and the clock starts again when
+  the thing it waits on changes. A turn you stopped keeps its text and says so; a turn whose
+  agent exited, or whose runner went away, mid-reply shows the failure ending. The separate
+  retry and late-first-reply banners are gone, since the activity line carries both. Earlier
+  turns show as finished replies, and a turn that settled with no text says `No reply.`
 - `ch-app`: Ctrl N starts a new session and Ctrl , opens Settings (⌘ N and ⌘ , on macOS), and
   the sidebar prints both keys beside what they do. Ctrl N does nothing while the agent is at
   work, as the button is off then. New session's tooltip says what ending the open session

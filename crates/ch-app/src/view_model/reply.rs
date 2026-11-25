@@ -33,6 +33,81 @@ pub struct Code {
     pub open: bool,
 }
 
+impl Block {
+    /// How many characters the block shows.
+    fn chars(&self) -> usize {
+        match self {
+            Block::Prose(text) => text.chars().count(),
+            Block::Code(code) => code.text.chars().count(),
+        }
+    }
+}
+
+/// The end of a reply that the thread can hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tail {
+    /// Where the first kept block stands in the whole reply, so a block keeps its place, and
+    /// what was drawn for it, as more of the reply arrives.
+    pub first: usize,
+    pub blocks: Vec<Block>,
+    /// Something before the kept blocks was left out.
+    pub clipped: bool,
+}
+
+/// The last blocks that fit in `budget` characters, whole. When even the last block is longer,
+/// it alone is kept, cut to its last lines that fit.
+pub fn tail(mut blocks: Vec<Block>, budget: usize) -> Tail {
+    let mut used = 0;
+    let mut first = blocks.len();
+    for block in blocks.iter().rev() {
+        used += block.chars();
+        if used > budget {
+            break;
+        }
+        first -= 1;
+    }
+    if first == blocks.len()
+        && let Some(last) = blocks.pop()
+    {
+        first = blocks.len();
+        return Tail {
+            first,
+            blocks: vec![last_lines_of(last, budget)],
+            clipped: true,
+        };
+    }
+    Tail {
+        first,
+        blocks: blocks.split_off(first),
+        clipped: first > 0,
+    }
+}
+
+/// `block` with only its last lines that fit in `budget` characters.
+fn last_lines_of(block: Block, budget: usize) -> Block {
+    match block {
+        Block::Prose(text) => Block::Prose(last_lines(&text, budget).to_owned()),
+        Block::Code(code) => Block::Code(Code {
+            text: last_lines(&code.text, budget).to_owned(),
+            ..code
+        }),
+    }
+}
+
+/// The end of `text` that fits in `budget` characters, starting at a line where it can. A last
+/// line longer than the budget is cut inside.
+fn last_lines(text: &str, budget: usize) -> &str {
+    let (shown, clipped) = super::last_chars(text, budget);
+    let cut_at_a_line = text[..text.len() - shown.len()].ends_with('\n');
+    if !clipped || cut_at_a_line {
+        return shown;
+    }
+    match shown.split_once('\n') {
+        Some((_, rest)) if !rest.is_empty() => rest,
+        _ => shown,
+    }
+}
+
 /// The reply's blocks in order. While the reply is `arriving`, a last line that could still grow
 /// into a fence is held back, so a lone backtick never flashes as text, and a block whose closing
 /// fence has not come is `open`. Once the reply stops, an unclosed block is simply the rest of it.
@@ -364,6 +439,79 @@ mod tests {
                 prose("Xong ✓"),
             ]
         );
+    }
+
+    #[test]
+    fn a_reply_that_fits_is_kept_whole() {
+        let reply = vec![prose("abc"), code("sh", "ls", false)];
+        assert_eq!(
+            tail(reply.clone(), 5),
+            Tail {
+                first: 0,
+                blocks: reply,
+                clipped: false
+            }
+        );
+        assert_eq!(
+            tail(Vec::new(), 0),
+            Tail {
+                first: 0,
+                blocks: Vec::new(),
+                clipped: false
+            }
+        );
+    }
+
+    #[test]
+    fn the_last_whole_blocks_that_fit_are_kept_and_keep_their_place() {
+        let reply = vec![prose("aaaa"), code("", "bb", false), prose("cc")];
+        assert_eq!(
+            tail(reply, 4),
+            Tail {
+                first: 1,
+                blocks: vec![code("", "bb", false), prose("cc")],
+                clipped: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_last_block_too_long_alone_keeps_its_last_lines() {
+        let reply = vec![prose("intro"), code("rust", "one\ntwo\nthree", true)];
+        assert_eq!(
+            tail(reply, 10),
+            Tail {
+                first: 1,
+                blocks: vec![code("rust", "two\nthree", true)],
+                clipped: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_cut_starts_at_a_line_unless_one_line_is_too_long() {
+        assert_eq!(
+            last_lines("ab\ncd\nef", 5),
+            "cd\nef",
+            "the budget ends at a line"
+        );
+        assert_eq!(
+            last_lines("ab\ncd\nef", 4),
+            "ef",
+            "inside a line: skip to the next"
+        );
+        assert_eq!(
+            last_lines("abcdef", 3),
+            "def",
+            "one long line is cut inside"
+        );
+        assert_eq!(
+            last_lines("ab\ncdef", 3),
+            "def",
+            "the last line alone is too long"
+        );
+        assert_eq!(last_lines("ăâ\nđê", 2), "đê", "characters, not bytes");
+        assert_eq!(last_lines("short", 10), "short");
     }
 
     #[test]

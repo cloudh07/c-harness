@@ -25,6 +25,7 @@ mod history;
 mod restore;
 
 pub use cost::CapReached;
+#[cfg(test)]
 pub use first_reply::FIRST_REPLY_MS;
 use history::Earlier;
 pub use history::EarlierTurns;
@@ -387,7 +388,7 @@ impl Driver {
         changed || late_changed
     }
 
-    /// The model has said nothing for [`FIRST_REPLY_MS`] since the prompt or omp's last retry.
+    /// The model has said nothing for [`first_reply::FIRST_REPLY_MS`] since the prompt or omp's last retry.
     pub fn first_reply_late(&self) -> bool {
         self.first_reply.late()
     }

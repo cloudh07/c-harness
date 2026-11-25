@@ -7,6 +7,7 @@ mod finished;
 mod follow;
 mod header;
 mod leftovers;
+mod now;
 mod resume;
 mod review;
 mod thread;
@@ -84,6 +85,8 @@ struct Live {
     noted_file: Option<String>,
     /// Whether the session was waiting for an answer at the last tick.
     waiting: bool,
+    /// The person stopped the turn on screen; cleared when the next prompt goes out.
+    stopped: bool,
     finished: finished::Run,
 }
 
@@ -444,6 +447,7 @@ impl SessionView {
             hidden: 0,
             noted_file: None,
             waiting: false,
+            stopped: false,
             finished: finished::Run::default(),
         }))
     }
@@ -474,6 +478,7 @@ impl SessionView {
                 }
                 let earlier = std::mem::replace(&mut live.prompt, text);
                 live.turns.extend(finished_turn(earlier, previous));
+                live.stopped = false;
             }
             sent
         } else {
@@ -550,12 +555,15 @@ impl SessionView {
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Phase::Live(live) = &mut self.phase
-            && !live.driver.stop()
-        {
-            self.message = Some(Err(
-                "The runner is gone, so there is nothing to stop.".to_string()
-            ));
+        if let Phase::Live(live) = &mut self.phase {
+            let working = is_working(live.driver.session().state());
+            if live.driver.stop() {
+                live.stopped |= working;
+            } else {
+                self.message = Some(Err(
+                    "The runner is gone, so there is nothing to stop.".to_string()
+                ));
+            }
         }
         cx.notify();
     }

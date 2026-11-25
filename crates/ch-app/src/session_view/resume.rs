@@ -163,6 +163,7 @@ fn go_live_resumed(session: &str, place: Place, resumed: Resumed) -> Result<Live
         hidden: 0,
         noted_file: None,
         waiting: needs_you,
+        stopped: false,
         finished: finished::Run::default(),
     })
 }

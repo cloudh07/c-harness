@@ -7,7 +7,7 @@
 //! stops or fails. Code is plain until a highlighter exists.
 
 use ch_ui::cells::State;
-use ch_ui::thread::{bubble, code_block, reply};
+use ch_ui::thread::{bubble, code_block, line, reply};
 use ch_ui::{DARK, Palette, tokens};
 use gpui_kit::base::{Button, SelectableText, TextView, TextViewStyle};
 use gpui_kit::prelude::FluentBuilder;
@@ -18,9 +18,9 @@ use gpui_kit::{
 };
 
 use crate::assets::Icon;
-use crate::thread_rows::{activity, settled, typed};
+use crate::thread_rows::{Elapsed, activity, row_line, settled, typed};
 use crate::trace_rows::part;
-use crate::view_model::{Block, Code, blocks};
+use crate::view_model::{Block, Code, Now, Tail, blocks, tail};
 use crate::widgets::{
     Callout, MONO, SELECTION_ALPHA, Tone, callout, copy_button, hsla, shown_on_hover,
 };
@@ -29,19 +29,22 @@ use crate::widgets::{
 const REPLY_GROUP: &str = "ch-reply";
 /// Pixels in a rem: the window's root font size, which the text view's gaps count in.
 const REM: f32 = 16.0;
-/// The activity line under a reply still arriving.
-pub const WRITING: &str = "Writing";
+/// The most of one reply the thread draws. A longer reply shows its end, in whole blocks.
+const SHOWN_CHARS: usize = 20_000;
+/// Over a reply cut to its end.
+pub const CLIPPED: &str = "Only the end of this reply is shown.";
 /// The line under a reply the person stopped.
 pub const STOPPED: &str = "Stopped by you. The text above is what arrived.";
-/// The callout under a reply the agent never finished.
+/// The callout under a reply the agent never finished. The session is over once the agent
+/// exits, so the way on is a new one.
 pub const FAILED: &str = "The agent exited while the reply was arriving, so the text above is \
-                          incomplete. Send the prompt again to retry.";
+                          incomplete. Start a new session to try again.";
 
 /// How a reply ended, or that it has not yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum End {
-    /// Still arriving: the Writing line follows, and no cursor glyph sits in the text.
-    Writing,
+    /// Still arriving: the activity line follows, and no cursor glyph sits in the text.
+    Going(Doing),
     /// Finished: Copy for the whole reply shows on hover or focus. `held` keeps it in view, for
     /// the gallery.
     Complete { held: bool },
@@ -49,6 +52,29 @@ pub enum End {
     Stopped,
     /// The agent exited mid-reply: what happened, what is kept, what to do.
     Failed,
+}
+
+/// The activity line under a turn in flight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Doing {
+    pub state: State,
+    pub words: SharedString,
+    pub elapsed: Option<Elapsed>,
+}
+
+impl Doing {
+    /// The line `now` describes. When it is worth timing, its clock is keyed by `clock` from
+    /// what it times, so the count starts again when that changes.
+    pub fn new(now: Now, clock: impl FnOnce(&str) -> ElementId) -> Self {
+        Self {
+            state: now.state,
+            elapsed: now
+                .since
+                .as_deref()
+                .map(|since| Elapsed::Since(clock(since))),
+            words: now.words.into(),
+        }
+    }
 }
 
 /// The person's prompt: selectable text in a surface bubble on the right.
@@ -64,7 +90,8 @@ pub fn prompt_bubble(id: impl Into<ElementId>, p: Palette, text: impl Into<Share
         .child(SelectableText::new(id, text.into()))
 }
 
-/// The agent's reply, cut into its blocks, then the line that says how it ended.
+/// The agent's reply, cut into its blocks, then the line that says how it ended. A reply longer
+/// than the thread draws shows its last blocks under a note that says so.
 pub fn reply_view(
     id: impl Into<ElementId>,
     p: Palette,
@@ -73,9 +100,13 @@ pub fn reply_view(
     reduce_motion: bool,
 ) -> Div {
     let id = id.into();
-    let cut = blocks(text, end == End::Writing);
-    let gap = end_gap(cut.last(), end);
-    let body = cut.into_iter().enumerate().fold(
+    let Tail {
+        first,
+        blocks: cut,
+        clipped,
+    } = tail(blocks(text, matches!(end, End::Going(_))), SHOWN_CHARS);
+    let gap = end_gap(cut.last(), &end);
+    let body = (first..).zip(cut).fold(
         div().flex().flex_col().gap(px(reply::BLOCK_GAP)),
         |body, (i, block)| {
             let block_id = part(&id, format!("block {i}"));
@@ -89,33 +120,38 @@ pub fn reply_view(
         .group(REPLY_GROUP)
         .flex()
         .flex_col()
+        .children(clipped.then(|| row_line(p).min_h(px(line::HEIGHT)).child(CLIPPED)))
         .child(body)
         .child(ending(&id, p, text, end, reduce_motion).mt(px(gap)))
 }
 
 /// The space between a reply's last block and the line under it. A code block and the failure
 /// callout are boxes and keep the block gap; a finished reply's Copy sits close under its text;
-/// the Writing and Stopped lines follow the text with none, their own height spacing them.
-fn end_gap(last: Option<&Block>, end: End) -> f32 {
+/// the activity and Stopped lines follow the text with none, their own height spacing them.
+fn end_gap(last: Option<&Block>, end: &End) -> f32 {
     let Some(last) = last else {
         return 0.0;
     };
     match (last, end) {
         (_, End::Failed) | (Block::Code(_), _) => reply::BLOCK_GAP,
         (Block::Prose(_), End::Complete { .. }) => reply::FOOT_TOP,
-        (Block::Prose(_), End::Writing | End::Stopped) => 0.0,
+        (Block::Prose(_), End::Going(_) | End::Stopped) => 0.0,
     }
 }
 
 /// The line under a reply that says how it ended.
 fn ending(id: &ElementId, p: Palette, text: &str, end: End, reduce_motion: bool) -> Div {
     match end {
-        End::Writing => activity(
+        End::Going(Doing {
+            state,
+            words,
+            elapsed,
+        }) => activity(
             part(id, "activity"),
             p,
-            State::Writing,
-            WRITING,
-            None,
+            state,
+            words,
+            elapsed,
             reduce_motion,
         ),
         End::Complete { held } => {
@@ -273,21 +309,54 @@ mod tests {
         })
     }
 
+    fn writing() -> End {
+        End::Going(Doing {
+            state: State::Writing,
+            words: "Writing".into(),
+            elapsed: None,
+        })
+    }
+
     #[test]
     fn the_line_under_a_reply_sits_where_the_board_puts_it() {
         let prose = prose_block();
         let code = code_block_of(true);
         // Writing straight under the text, and under a code block one block gap down.
-        assert!(end_gap(Some(&prose), End::Writing).abs() < f32::EPSILON);
-        assert!((end_gap(Some(&code), End::Writing) - reply::BLOCK_GAP).abs() < f32::EPSILON);
+        assert!(end_gap(Some(&prose), &writing()).abs() < f32::EPSILON);
+        assert!((end_gap(Some(&code), &writing()) - reply::BLOCK_GAP).abs() < f32::EPSILON);
         // A finished reply's Copy close under its text.
         let complete = End::Complete { held: true };
-        assert!((end_gap(Some(&prose), complete) - reply::FOOT_TOP).abs() < f32::EPSILON);
+        assert!((end_gap(Some(&prose), &complete) - reply::FOOT_TOP).abs() < f32::EPSILON);
         // Stopped straight under the partial text; the failure callout one block gap down.
-        assert!(end_gap(Some(&prose), End::Stopped).abs() < f32::EPSILON);
-        assert!((end_gap(Some(&prose), End::Failed) - reply::BLOCK_GAP).abs() < f32::EPSILON);
+        assert!(end_gap(Some(&prose), &End::Stopped).abs() < f32::EPSILON);
+        assert!((end_gap(Some(&prose), &End::Failed) - reply::BLOCK_GAP).abs() < f32::EPSILON);
         // Nothing arrived: the line stands alone.
-        assert!(end_gap(None, End::Failed).abs() < f32::EPSILON);
+        assert!(end_gap(None, &End::Failed).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_line_worth_timing_keys_its_clock_by_what_it_times() {
+        let line = Now {
+            state: State::Working,
+            words: "Running a shell command".into(),
+            since: Some("tool-t7".into()),
+        };
+        let doing = Doing::new(line, |since| ElementId::from(format!("s1/{since}")));
+        assert_eq!(doing.state, State::Working);
+        assert_eq!(doing.words, SharedString::from("Running a shell command"));
+        assert_eq!(
+            doing.elapsed,
+            Some(Elapsed::Since(ElementId::from("s1/tool-t7".to_owned())))
+        );
+        let untimed = Now {
+            state: State::Writing,
+            words: "Writing".into(),
+            since: None,
+        };
+        let doing = Doing::new(untimed, |_| {
+            unreachable!("a line without a clock keys none")
+        });
+        assert_eq!(doing.elapsed, None);
     }
 
     #[test]
@@ -347,7 +416,8 @@ mod tests {
     fn the_failure_says_what_happened_what_is_kept_and_what_to_do() {
         assert!(FAILED.contains("exited"));
         assert!(FAILED.contains("text above"));
-        assert!(FAILED.contains("Send the prompt again"));
+        // Nothing can be sent once the agent has exited, so the way on is a new session.
+        assert!(FAILED.contains("Start a new session"));
         assert!(!FAILED.contains("  "));
     }
 }

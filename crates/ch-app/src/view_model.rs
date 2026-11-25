@@ -3,6 +3,7 @@
 use ch_core::{ContextReading, ContextState, SessionState, UsageTotals};
 use ch_protocol::runner::Evidence;
 
+mod activity;
 mod cost;
 mod failure;
 mod labels;
@@ -13,15 +14,16 @@ mod sidebar;
 mod status;
 mod tool_words;
 mod trace_summary;
+pub use activity::{Now, Signals, now};
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
-pub use failure::{EMPTY_RUN_NOTE, failure_text, first_reply_text, retry_text, secret_rows};
+pub use failure::{EMPTY_RUN_NOTE, failure_text, secret_rows};
 pub use labels::{age_label, context_near_full, live_title};
 pub use land::{
     Checklist, LAND_STAGE, LandItem, Mark, REFRESH_DIFF, SHOW_DIFF, checklist, land_request,
     pr_link_allowed,
 };
 pub use place::{Place, Sandbox, elide_middle, last_folder};
-pub use reply::{Block, Code, blocks};
+pub use reply::{Block, Code, Tail, blocks, tail};
 pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 pub use tool_words::Action;

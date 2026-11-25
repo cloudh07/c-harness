@@ -226,7 +226,9 @@ fn a_line_dropped_after_omp_died_keeps_the_real_failure() {
     );
     feed(&mut crashed, dropped);
     assert_eq!(crashed.failure().map(|f| f.stage.as_str()), Some("omp"));
+    assert!(crashed.failure().is_some_and(Failure::agent_exited));
     assert_eq!(crashed.warnings().len(), 1);
+    assert!(!crashed.warnings()[0].agent_exited(), "a runner problem");
 
     let mut stopped = running();
     stopped.apply_action(&ClientAction::StopSent);

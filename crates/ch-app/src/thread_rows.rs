@@ -8,20 +8,23 @@
 //! rows are faint and the words muted; only a file or a command named in a sentence is in the
 //! text colour.
 
+use std::time::Instant;
+
 use ch_ui::Palette;
 use ch_ui::cells::{HERO, ROW, State};
 use ch_ui::thread::{checkpoint, detail, empty, line};
 use ch_ui::tokens::{self, TextStyle};
 use gpui_kit::base::Button;
 use gpui_kit::{
-    Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    Stateful, StatefulInteractiveElement, Styled, div, px, rgb,
+    App, Div, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use crate::assets::{Icon, icon};
 use crate::cells::mark;
 use crate::parts::tabular;
 use crate::ring::turning;
+use crate::view_model::row_time;
 use crate::widgets::{MONO, Tone, sized_button};
 
 /// The space between a sentence's words and the file or command it names: the width of a space
@@ -102,6 +105,16 @@ pub(crate) fn out_text(p: Palette, text: impl Into<SharedString>) -> Div {
     out_box(p).child(text.into())
 }
 
+/// How long an activity line has been at it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Elapsed {
+    /// A time already written out, as the gallery shows one.
+    Fixed(SharedString),
+    /// Counted from the first frame that drew this key, so the count starts again when the key
+    /// changes. The caller redraws the line at least once a second.
+    Since(ElementId),
+}
+
 /// The line that says what a turn in flight is doing: its mark, the words, and how long it has
 /// been at it when that is worth saying.
 pub fn activity(
@@ -109,14 +122,32 @@ pub fn activity(
     p: Palette,
     state: State,
     words: impl Into<SharedString>,
-    elapsed: Option<SharedString>,
+    elapsed: Option<Elapsed>,
     reduce_motion: bool,
 ) -> Div {
     row_line(p)
         .min_h(px(line::HEIGHT))
         .child(row_mark(id, p, state, reduce_motion))
         .child(div().min_w_0().child(words.into()))
-        .children(elapsed.map(|time| out_text(p, time)))
+        .children(elapsed.map(|elapsed| match elapsed {
+            Elapsed::Fixed(time) => out_text(p, time).into_any_element(),
+            Elapsed::Since(key) => Clock { key, palette: p }.into_any_element(),
+        }))
+}
+
+/// The time since `key` was first drawn, as the sidebar writes a time.
+#[derive(IntoElement)]
+struct Clock {
+    key: ElementId,
+    palette: Palette,
+}
+
+impl RenderOnce for Clock {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let start = window.use_keyed_state(self.key, cx, |_, _| Instant::now());
+        let secs = start.read(cx).elapsed().as_secs();
+        out_text(self.palette, row_time(secs))
+    }
 }
 
 /// A line that says how something ended, after a faint icon: a checkpoint restored, a turn

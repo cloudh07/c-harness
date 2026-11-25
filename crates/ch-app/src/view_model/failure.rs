@@ -1,9 +1,7 @@
-//! What the session screen says about a failure, and about omp retrying while it works.
+//! What the session screen says about a failure.
 
-use ch_core::{Failure, FailureKind, Retrying};
+use ch_core::{Failure, FailureKind};
 use ch_protocol::runner::SecretScan;
-
-use crate::driver::FIRST_REPLY_MS;
 
 const TRANSIENT_HINT: &str = "The provider may accept it later. Send the prompt again to retry.";
 const NEEDS_HUMAN_HINT: &str =
@@ -12,9 +10,6 @@ const SECRETS_HINT: &str = "Remove them and land again. If each one is safe to p
      Land anyway in the review panel.";
 const TOO_LARGE_HINT: &str = "Make the change smaller, or choose Land anyway in the review panel \
      to land it without a scan.";
-const RETRY_BODY: &str = "omp is sending the model call again.";
-const FIRST_REPLY_BODY: &str = "The provider may be slow or unreachable, or an SSH link may have \
-     stalled. Keep waiting, or stop the agent and send the prompt again.";
 /// Shown under a run that ended with nothing in it, in a session that keeps checkpoints.
 pub const EMPTY_RUN_NOTE: &str =
     "The model sent no reply and called no tools, so no checkpoint was saved.";
@@ -95,28 +90,6 @@ pub fn failure_text(failure: &Failure) -> FailureText {
         ),
     };
     FailureText { title, body, hint }
-}
-
-/// The title and body of the banner shown while omp retries a model call.
-pub fn retry_text(retrying: &Retrying) -> (String, String) {
-    let title = match (retrying.attempt, retrying.max_attempts) {
-        (Some(attempt), Some(max)) => format!("Retrying {attempt}/{max}"),
-        (Some(attempt), None) => format!("Retrying, attempt {attempt}"),
-        _ => "Retrying".to_owned(),
-    };
-    let body = if retrying.reason.is_empty() {
-        RETRY_BODY.to_owned()
-    } else {
-        retrying.reason.clone()
-    };
-    (title, body)
-}
-
-/// The title and body of the banner shown once the model has been silent past the deadline.
-pub fn first_reply_text() -> (String, &'static str) {
-    let seconds = FIRST_REPLY_MS / 1000;
-    let title = format!("No reply from the model in {seconds} seconds");
-    (title, FIRST_REPLY_BODY)
 }
 
 #[cfg(test)]
@@ -211,14 +184,6 @@ mod tests {
         assert_eq!(secret_rows(&found, 10).1, 4);
     }
 
-    fn retrying(attempt: Option<u32>, max_attempts: Option<u32>, reason: &str) -> Retrying {
-        Retrying {
-            attempt,
-            max_attempts,
-            reason: reason.into(),
-        }
-    }
-
     #[test]
     fn a_transient_failure_says_it_gave_up_and_that_later_may_work() {
         let text = failure_text(&failure(FailureKind::Transient));
@@ -263,30 +228,5 @@ mod tests {
             failure_text(&repo).title,
             "Failed during the repository check"
         );
-    }
-
-    #[test]
-    fn a_retry_shows_omps_count_when_it_has_one() {
-        let cases = [
-            (retrying(Some(2), Some(3), "529"), "Retrying 2/3"),
-            (retrying(Some(2), None, "529"), "Retrying, attempt 2"),
-            (retrying(None, Some(3), "529"), "Retrying"),
-            (retrying(None, None, "529"), "Retrying"),
-        ];
-        for (retry, title) in cases {
-            assert_eq!(retry_text(&retry), (title.to_owned(), "529".to_owned()));
-        }
-    }
-
-    #[test]
-    fn a_retry_without_a_reason_still_says_what_is_happening() {
-        assert_eq!(retry_text(&retrying(Some(1), Some(3), "")).1, RETRY_BODY);
-    }
-
-    #[test]
-    fn a_late_first_reply_names_the_deadline_the_driver_uses() {
-        let (title, body) = first_reply_text();
-        assert_eq!(title, "No reply from the model in 90 seconds");
-        assert!(body.contains("stop the agent"), "{body}");
     }
 }

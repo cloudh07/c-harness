@@ -64,6 +64,36 @@ fn tool_calls_from_an_earlier_run_do_not_count() {
 }
 
 #[test]
+fn the_runs_tool_calls_start_at_its_prompt() {
+    let mut session = running();
+    feed(&mut session, TOOL);
+    assert_eq!(session.run_tool_calls().len(), 1);
+    feed(&mut session, SETTLED);
+    session.apply_action(&ClientAction::PromptSent);
+    assert!(session.run_tool_calls().is_empty(), "a new prompt");
+
+    let second = r#"{"type":"tool_execution_start","toolCallId":"t2","toolName":"bash"}"#;
+    feed(&mut session, second);
+    let ids: Vec<_> = session
+        .run_tool_calls()
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    assert_eq!(ids, ["t2"]);
+    assert_eq!(session.tool_calls().len(), 2, "the session keeps them all");
+
+    let mut unprompted = Session::new();
+    unprompted.apply_action(&ClientAction::StartSent);
+    feed(&mut unprompted, r#"{"type":"ready"}"#);
+    feed(&mut unprompted, TOOL);
+    assert_eq!(
+        unprompted.run_tool_calls().len(),
+        1,
+        "no prompt: every call"
+    );
+}
+
+#[test]
 fn only_a_finished_run_after_a_prompt_can_be_empty() {
     assert!(!running().run_was_empty(), "still running");
 

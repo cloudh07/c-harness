@@ -105,6 +105,11 @@ impl Failure {
             secret_scan: secret_scan.cloned(),
         }
     }
+
+    /// omp exited without being asked to, so whatever it was doing ended where it stood.
+    pub fn agent_exited(&self) -> bool {
+        self.stage == OMP_STAGE
+    }
 }
 
 /// A `ch_notice` from the runner, such as a repository that carries its own omp config.
@@ -305,6 +310,13 @@ impl Session {
             epoch: self.wait_epoch,
             delay_ms: self.wait_delay_ms,
         })
+    }
+
+    /// The tool calls the latest prompt's run started, in order. Every call when no prompt has
+    /// been sent, as in a resumed session whose run omp carried on by itself.
+    pub fn run_tool_calls(&self) -> &[ToolCall] {
+        let from = self.run_tools.unwrap_or_default();
+        self.tool_calls.get(from..).unwrap_or_default()
     }
 
     /// The latest run finished with no reply text and no tool calls.
