@@ -26,11 +26,14 @@ use crate::widgets::{MONO, Tone, sized_button};
 
 /// The space between a sentence's words and the file or command it names: the width of a space
 /// in the row's text.
-const CODE_GAP: f32 = 4.0;
+pub(crate) const CODE_GAP: f32 = 4.0;
 /// The space either side of the ring in a row's slot, so the 14 px ring fills the 16 px slot.
 const RING_MARGIN: f32 = (line::SLOT - ch_ui::ring::MD) / 2.0;
 /// Keeps a failure's count and the time after it on one line.
 const NBSP: char = '\u{a0}';
+/// The minus sign before the lines an edit removed, as wide as the plus before the lines it
+/// added.
+const MINUS: char = '\u{2212}';
 /// The checkpoint marker's button.
 pub const RESTORE: &str = "Restore";
 
@@ -55,17 +58,19 @@ pub enum Out {
         words: SharedString,
         tail: Option<SharedString>,
     },
+    /// The lines an edit added, in green, and removed, in red.
+    Diff { added: u32, removed: u32 },
 }
 
 /// `element` in the size and line height of `style`.
-fn typed<E: Styled>(element: E, style: TextStyle) -> E {
+pub(crate) fn typed<E: Styled>(element: E, style: TextStyle) -> E {
     element
         .text_size(px(style.size))
         .line_height(px(style.line))
 }
 
 /// The row every line in the thread starts from: its slot and words on one centred line.
-fn row_line(p: Palette) -> Div {
+pub(crate) fn row_line(p: Palette) -> Div {
     typed(div(), line::TEXT)
         .flex()
         .items_center()
@@ -93,7 +98,7 @@ fn out_box(p: Palette) -> Div {
 }
 
 /// The faint figures at the end of a row.
-fn out_text(p: Palette, text: impl Into<SharedString>) -> Div {
+pub(crate) fn out_text(p: Palette, text: impl Into<SharedString>) -> Div {
     out_box(p).child(text.into())
 }
 
@@ -154,15 +159,15 @@ pub fn tool_row(
         .hover(move |row| row.bg(rgb(p.hover)))
         .child(slot)
         .child(what(p, words.into(), code))
-        .child(ending(p, out))
+        .child(ending(p, out).ml_auto())
 }
 
-/// The sentence of a tool row, with the file or command it names in code type after it. It takes
-/// the room left in the row and the code is cut short with an ellipsis when it does not fit.
-fn what(p: Palette, words: SharedString, code: Option<SharedString>) -> Div {
+/// The sentence of a row, with the file or command it names in code type after it. It is as wide
+/// as its words, so anything after it follows on; the code is cut short with an ellipsis when the
+/// row runs out of room.
+pub(crate) fn what(p: Palette, words: SharedString, code: Option<SharedString>) -> Div {
     div()
         .flex()
-        .flex_1()
         .min_w_0()
         .items_center()
         .gap(px(CODE_GAP))
@@ -178,7 +183,8 @@ fn what(p: Palette, words: SharedString, code: Option<SharedString>) -> Div {
         }))
 }
 
-fn ending(p: Palette, out: Out) -> Div {
+/// How a row ends, as [`Out`] says.
+pub(crate) fn ending(p: Palette, out: Out) -> Div {
     match out {
         Out::Done => div().flex_none().flex().items_center().child(icon(
             Icon::Check,
@@ -191,6 +197,15 @@ fn ending(p: Palette, out: Out) -> Div {
             .items_center()
             .child(div().text_color(rgb(p.danger)).child(words))
             .children(tail.map(|tail| format!("{NBSP}{tail}"))),
+        Out::Diff { added, removed } => out_box(p)
+            .flex()
+            .items_center()
+            .child(div().text_color(rgb(p.success)).child(format!("+{added}")))
+            .child(
+                div()
+                    .text_color(rgb(p.danger))
+                    .child(format!("{NBSP}{MINUS}{removed}")),
+            ),
     }
 }
 

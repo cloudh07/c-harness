@@ -25,6 +25,7 @@ mod settings;
 mod settings_view;
 mod sidebar;
 mod thread_rows;
+mod trace_rows;
 mod view_model;
 mod widgets;
 

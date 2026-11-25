@@ -327,6 +327,17 @@ Notable changes to C-Harness. The format follows
   `--gallery-page=lines` and `--gallery-page=activity` show each specimen; the ones that need
   the core to name the command or report thinking carry the dashed chip. With reduced motion
   the rings in these lines hold still.
+- `ch-app`: a turn's tool calls as one trace, in the developer gallery for now. Its header reads
+  as the turn's activity line: the nine-cell mark, what the turn is doing or did, a chevron and
+  the time. Folded, the steps lie down beside the words as one cell each, a failed step red and
+  the running one blinking. Open, a tape of small cells runs down from the mark through every
+  step and lights each step's cell in its tone: muted when done, blinking while it runs, amber
+  when it waits on you, red when it failed. The tape stops at the last step, so where it ends is
+  where the turn stands. A Thought step unfolds what the agent thought in faint text beside the
+  tape. A settled header counts what the calls did (`Read 4 files, searched twice`) and, past
+  two kinds of work, counts the calls (`3 tool calls`). An edit step can show the lines it
+  added and removed. `--gallery-page=traces` shows the board's ten traces; the ones that need
+  the core to name a file or a command carry the dashed chip.
 - `ch-app`: Ctrl N starts a new session and Ctrl , opens Settings (⌘ N and ⌘ , on macOS), and
   the sidebar prints both keys beside what they do. Ctrl N does nothing while the agent is at
   work, as the button is off then. New session's tooltip says what ending the open session

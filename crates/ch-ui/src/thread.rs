@@ -199,14 +199,61 @@ pub mod tape {
     /// the clip.
     #[must_use]
     pub fn body_tops(lines: u16) -> Vec<f32> {
-        let bottom = body_height(lines) - CLIP_BOTTOM;
+        tops_within(body_height(lines))
+    }
+
+    /// The tops of every cell that fits above the clip of a stretch `height` px tall. A thought
+    /// wraps to as many lines as its width allows, so its tape is cut from the height it lays out
+    /// at.
+    #[must_use]
+    pub fn tops_within(height: f32) -> Vec<f32> {
+        let bottom = height - CLIP_BOTTOM;
         (0..=u16::MAX)
             .map(top)
             .take_while(|&t| t + CELL <= bottom)
             .collect()
     }
 
-    /// The color a step's lit cell takes. Unlit cells take [`Palette::cell_off`].
+    /// One row's stretch of the tape.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Stretch {
+        /// A step, with its lit cell in `tone`. The trace's last step ends the tape.
+        Step { tone: Tone, last: bool },
+        /// Beside an unfolded thought: unlit cells down its whole height.
+        Thought,
+        /// Under an open header's mark: the one cell that joins it to the first step.
+        Link,
+    }
+
+    impl Stretch {
+        /// The tops of this stretch's cells in a row `height` px tall.
+        #[must_use]
+        pub fn tops(self, height: f32) -> Vec<f32> {
+            match self {
+                Stretch::Step { last, .. } => step_tops(last),
+                Stretch::Thought => tops_within(height),
+                Stretch::Link => vec![LINK_TOP],
+            }
+        }
+
+        /// Which cell is lit and in what tone. Only a step lights one.
+        #[must_use]
+        pub fn lit(self) -> Option<(usize, Tone)> {
+            match self {
+                Stretch::Step { tone, .. } => Some((usize::from(LIT), tone)),
+                Stretch::Thought | Stretch::Link => None,
+            }
+        }
+
+        /// Whether the stretch needs the clock.
+        #[must_use]
+        pub fn blinks(self) -> bool {
+            self.lit().is_some_and(|(_, tone)| tone.blinks())
+        }
+    }
+
+    /// The color a step's lit cell takes. Unlit cells are drawn as the marks draw theirs: body
+    /// text at the marks' unlit alpha, so the tape and the mark above it read as one strip.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Tone {
         /// A step that is done.
@@ -309,6 +356,42 @@ mod tests {
             .filter(|tone| tone.blinks())
             .collect();
         assert_eq!(blinking, [Tone::Live]);
+    }
+
+    #[test]
+    fn a_link_is_one_cell_under_the_mark() {
+        let tops = tape::Stretch::Link.tops(line::HEIGHT);
+        assert_eq!(tops.len(), 1);
+        assert!(close(tops[0], tape::LINK_TOP));
+        assert_eq!(tape::Stretch::Link.lit(), None);
+    }
+
+    #[test]
+    fn a_thought_stretch_cuts_its_cells_from_the_height_it_lays_out_at() {
+        for lines in 1..=6u16 {
+            let height = tape::body_height(lines);
+            assert_eq!(
+                tape::Stretch::Thought.tops(height),
+                tape::body_tops(lines),
+                "{lines} lines"
+            );
+        }
+        assert_eq!(tape::Stretch::Thought.lit(), None);
+    }
+
+    #[test]
+    fn a_step_stretch_lights_the_cell_on_its_line_and_only_live_blinks() {
+        use tape::{Stretch, Tone};
+        for tone in [Tone::Muted, Tone::Live, Tone::Hot, Tone::Bad] {
+            for last in [false, true] {
+                let step = Stretch::Step { tone, last };
+                assert_eq!(step.tops(line::HEIGHT), tape::step_tops(last));
+                assert_eq!(step.lit(), Some((usize::from(tape::LIT), tone)));
+                assert_eq!(step.blinks(), tone == Tone::Live);
+            }
+        }
+        assert!(!Stretch::Thought.blinks());
+        assert!(!Stretch::Link.blinks());
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod place;
 mod sidebar;
 mod status;
 mod tool_words;
+mod trace_summary;
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
 pub use failure::{EMPTY_RUN_NOTE, failure_text, first_reply_text, retry_text, secret_rows};
 pub use labels::{age_label, context_near_full, live_title};
@@ -22,6 +23,7 @@ pub use place::{Place, Sandbox, elide_middle, last_folder};
 pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 pub use tool_words::Action;
+pub use trace_summary::trace_summary;
 
 /// About what fits in the session header next to its buttons.
 const TITLE_LIMIT: usize = 80;

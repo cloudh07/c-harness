@@ -23,6 +23,7 @@ use ch_ui::cell_row::{self, BLINK_MS, Cell, Row};
 use ch_ui::cells::{Frame, OFF_ALPHA, Size, State};
 use ch_ui::morph::{self, Ink, Inks};
 use ch_ui::ring::center_drop;
+use ch_ui::thread::tape::{self, Stretch};
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, App, Bounds, ElementId, Hsla, IntoElement, ParentElement,
     Pixels, RenderOnce, Rgba, Styled, Window, canvas, div, fill, point, px, rgb,
@@ -174,6 +175,71 @@ pub fn cells(id: impl Into<ElementId>, p: &Palette, row: &Row, reduce_motion: bo
     }
 }
 
+/// One row's stretch of the tape under a trace's mark, filling the slot it is put in: the slot
+/// is the tape's column, as tall as its row, so a step's first cell can carry on from the row
+/// above. A running step's lit cell blinks unless `reduce_motion` is set.
+pub fn tape(
+    id: impl Into<ElementId>,
+    p: &Palette,
+    stretch: Stretch,
+    reduce_motion: bool,
+) -> AnyElement {
+    let layer = div().absolute().size_full();
+    let p = *p;
+    if stretch.blinks() && !reduce_motion {
+        layer
+            .with_animation(id, looping(BLINK_MS), move |layer, phase| {
+                layer.child(tape_cells(stretch, p, cell_row::blink(phase)))
+            })
+            .into_any_element()
+    } else {
+        layer.child(tape_cells(stretch, p, 1.0)).into_any_element()
+    }
+}
+
+/// The color each of a stretch's `count` cells shows, with a running step's lit cell at `live`
+/// alpha.
+fn tape_shades(stretch: Stretch, p: &Palette, live: f32, count: usize) -> Vec<Hsla> {
+    let lit = stretch.lit();
+    (0..count)
+        .map(|index| match lit {
+            Some((at, tone)) if at == index => Hsla {
+                a: if tone.blinks() { live } else { 1.0 },
+                ..rgb(tone.lit(p)).into()
+            },
+            _ => unlit(p.text),
+        })
+        .collect()
+}
+
+fn tape_cells(stretch: Stretch, p: Palette, live: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| paint_tape(bounds, stretch, &p, live, window),
+    )
+    .absolute()
+    .size_full()
+}
+
+fn paint_tape(
+    bounds: Bounds<Pixels>,
+    stretch: Stretch,
+    p: &Palette,
+    live: f32,
+    window: &mut Window,
+) {
+    let scale = window.scale_factor();
+    let side = whole(tape::CELL, scale);
+    let x = device(f32::from(bounds.origin.x) + tape::CELL_LEFT, scale);
+    let origin = f32::from(bounds.origin.y);
+    let tops = stretch.tops(f32::from(bounds.size.height));
+    let shades = tape_shades(stretch, p, live, tops.len());
+    for (top, color) in tops.into_iter().zip(shades) {
+        let y = device(origin + top, scale);
+        square(window, x, y, side, tape::RADIUS, color);
+    }
+}
+
 /// One cycle of a moving pattern, repeated on the shared clock. Like the ring, it has no frame
 /// cap: a cap on Windows drew uneven frames that read as stutter.
 fn looping(ms: u64) -> Animation {
@@ -289,10 +355,11 @@ fn paint_line(bounds: Bounds<Pixels>, shades: &[Hsla], window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Memory, hsla, looping, shades, showing, unlit};
+    use super::{Memory, hsla, looping, shades, showing, tape_shades, unlit};
     use ch_ui::cell_row::{Risk, Step, meter, strip};
     use ch_ui::cells::{OFF_ALPHA, State};
     use ch_ui::morph::{self, Ink, Inks};
+    use ch_ui::thread::tape::{LIT, Stretch, Tone};
     use ch_ui::{DARK, LIGHT};
     use gpui_kit::{Hsla, rgb};
     use std::time::{Duration, Instant};
@@ -464,5 +531,28 @@ mod tests {
 
         let high = shades(&Risk::High.row(), &p, 0.25);
         assert!(high.iter().all(|&c| c == danger), "no live cell, no blink");
+    }
+
+    #[test]
+    fn a_tape_lights_one_cell_in_its_steps_tone_and_only_a_running_one_blinks() {
+        let lit = usize::from(LIT);
+        for p in [LIGHT, DARK] {
+            for tone in [Tone::Muted, Tone::Live, Tone::Hot, Tone::Bad] {
+                let step = Stretch::Step { tone, last: false };
+                let shown = tape_shades(step, &p, 0.25, 4);
+                let color: Hsla = rgb(tone.lit(&p)).into();
+                let alpha = if tone == Tone::Live { 0.25 } else { 1.0 };
+                assert_eq!(shown[lit], Hsla { a: alpha, ..color }, "{tone:?}");
+                for (index, &cell) in shown.iter().enumerate() {
+                    if index != lit {
+                        assert_eq!(cell, unlit(p.text), "{tone:?} cell {index}");
+                    }
+                }
+            }
+            for stretch in [Stretch::Thought, Stretch::Link] {
+                let shown = tape_shades(stretch, &p, 0.25, 7);
+                assert!(shown.iter().all(|&c| c == unlit(p.text)), "{stretch:?}");
+            }
+        }
     }
 }
