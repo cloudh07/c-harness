@@ -1,13 +1,18 @@
-//! The nine-cell page: every state in every size under the board's names, the three moving
-//! states as they rest when the system asks for less motion, the mark beside text the way a
-//! sidebar row holds it, and the same cells in a row as the meter, a risk chip and a trace's
-//! strip count with them.
+//! The nine-cell page: every state in every size under the board's names, one mark changing
+//! from state to state, the three moving states as they rest when the system asks for less
+//! motion, the mark beside text the way a sidebar row holds it, and the same cells in a row as
+//! the meter, a risk chip and a trace's strip count with them.
+
+use std::time::Duration;
 
 use ch_ui::Palette;
 use ch_ui::cell_row::{Risk, Step, strip};
-use ch_ui::cells::{BAR, ROW, SIZES, STRIP, Size, State};
+use ch_ui::cells::{BAR, HERO, ROW, SIZES, STRIP, Size, State};
 use ch_ui::tokens;
-use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px, rgb};
+use gpui_kit::{
+    AnyView, Context, Div, IntoElement, ParentElement, Render, Stateful, Styled, Task, Window, div,
+    px, rgb,
+};
 
 use super::{caption, cell, side};
 use crate::cells::mark;
@@ -41,10 +46,25 @@ const ALPHABET: [State; 7] = [
     State::Failed,
 ];
 
-pub(super) fn column(id: &'static str, p: Palette, reduce_motion: bool) -> Stateful<Div> {
+/// How long the morph specimen holds each state, from the board.
+const MORPH_EVERY: Duration = Duration::from_millis(1800);
+/// The morph specimen's word column, wide enough that the mark does not shift as names change,
+/// and its gap to the mark, both from the board.
+const MORPH_WORD: f32 = 120.0;
+const MORPH_GAP: f32 = 16.0;
+
+/// `morph` is a [`StateMorph`] in this column's palette.
+pub(super) fn column(
+    id: &'static str,
+    p: Palette,
+    morph: AnyView,
+    reduce_motion: bool,
+) -> Stateful<Div> {
     side(id, p)
         .child(eyebrow(p, "Alphabet"))
         .child(alphabet(p, reduce_motion))
+        .child(eyebrow(p, "State morph"))
+        .child(morph)
         .child(eyebrow(p, "States"))
         .child(matrix(p, reduce_motion))
         .child(eyebrow(p, "Motion reduced"))
@@ -81,6 +101,73 @@ fn alphabet(p: Palette, reduce_motion: bool) -> Div {
             )
         },
     )
+}
+
+/// The board's morph specimen: one 48 px mark going through the alphabet a state at a time, so
+/// each change can be watched running cell by cell. When less motion is asked for it does not
+/// start, and rests on the first state.
+pub(super) struct StateMorph {
+    palette: Palette,
+    /// Which state of the alphabet is shown.
+    shown: usize,
+    /// Moves the specimen on every [`MORPH_EVERY`]; dropping it with the view stops it.
+    _cycle: Task<()>,
+}
+
+impl StateMorph {
+    pub(super) fn new(palette: Palette, cx: &mut Context<Self>) -> Self {
+        let cycle = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MORPH_EVERY).await;
+                // Fails only when the specimen is gone, and then there is nothing to move on.
+                if this.update(cx, StateMorph::step).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            palette,
+            shown: 0,
+            _cycle: cycle,
+        }
+    }
+
+    fn step(&mut self, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            return;
+        }
+        self.shown = next(self.shown);
+        cx.notify();
+    }
+}
+
+/// The state after `shown` in the alphabet, back to the first after the last.
+fn next(shown: usize) -> usize {
+    (shown + 1) % ALPHABET.len()
+}
+
+impl Render for StateMorph {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, state) = (self.palette, ALPHABET[self.shown]);
+        let style = tokens::text::UI;
+        div()
+            .flex()
+            .items_center()
+            .gap(px(MORPH_GAP))
+            .py_1()
+            .text_size(px(style.size))
+            .line_height(px(style.line))
+            .text_color(rgb(p.text))
+            .child(mark(
+                "morph",
+                &p,
+                state,
+                HERO,
+                HERO.side(),
+                cx.reduce_motion(),
+            ))
+            .child(div().min_w(px(MORPH_WORD)).child(state.label()))
+    }
 }
 
 /// One row per state and one column per size.
@@ -214,7 +301,15 @@ fn lines(p: Palette, reduce_motion: bool) -> Div {
 mod tests {
     use ch_ui::cells::State;
 
-    use super::ALPHABET;
+    use super::{ALPHABET, next};
+
+    #[test]
+    fn the_morph_specimen_walks_the_alphabet_and_starts_over() {
+        let walked: Vec<usize> = std::iter::successors(Some(0), |&shown| Some(next(shown)))
+            .take(ALPHABET.len() + 1)
+            .collect();
+        assert_eq!(walked, [0, 1, 2, 3, 4, 5, 6, 0]);
+    }
 
     #[test]
     fn the_alphabet_is_every_state_but_writing_in_order() {

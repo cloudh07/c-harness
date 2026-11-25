@@ -7,21 +7,30 @@
 //! for less motion each rests as the board's still frame, not as its first moving one, so the
 //! caller passes [`gpui_kit::App::reduce_motion`] in.
 //!
+//! A mark handed a new state changes to it cell by cell, as [`ch_ui::morph`] times it, starting
+//! from the cells as they were last painted, so a change that comes in the middle of another, or
+//! of a motion, starts from what was on screen. With less motion asked for, the change is
+//! instant.
+//!
 //! The mark is for a state and for the agent's own work. Ordinary loading takes the ring.
 
-use std::time::Duration;
+use std::cell::Cell as Shared;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use ch_ui::Palette;
 use ch_ui::cell_row::{self, BLINK_MS, Cell, Row};
 use ch_ui::cells::{Frame, OFF_ALPHA, Size, State};
+use ch_ui::morph::{self, Ink, Inks};
 use ch_ui::ring::center_drop;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Bounds, ElementId, Hsla, IntoElement, ParentElement,
-    Pixels, Styled, Window, canvas, div, fill, point, px, rgb,
+    Animation, AnimationExt, AnyElement, App, Bounds, ElementId, Hsla, IntoElement, ParentElement,
+    Pixels, RenderOnce, Rgba, Styled, Window, canvas, div, fill, point, px, rgb,
 };
 
 /// The mark for `state` in `size`, centred in a slot `slot` px wide, so it can stand where an
-/// icon of that width stands. A state that moves does so unless `reduce_motion` is set.
+/// icon of that width stands. A state that moves does so unless `reduce_motion` is set, and a
+/// new state comes in cell by cell unless it is set.
 pub fn mark(
     id: impl Into<ElementId>,
     p: &Palette,
@@ -30,21 +39,120 @@ pub fn mark(
     slot: f32,
     reduce_motion: bool,
 ) -> AnyElement {
-    let colors = Colors {
-        lit: state.color(p),
-        off: p.text,
-    };
-    let slot = div().flex_none().w(px(slot)).min_h(px(slot));
-    match state.cycle_ms() {
-        Some(ms) if !reduce_motion => slot
-            .with_animation(id, looping(ms), move |slot, phase| {
-                slot.child(grid(colors, size, state.frame(phase)))
-            })
-            .into_any_element(),
-        _ => slot
-            .child(grid(colors, size, state.still()))
-            .into_any_element(),
+    Mark {
+        id: id.into(),
+        palette: *p,
+        state,
+        size,
+        slot,
+        reduce_motion,
     }
+    .into_any_element()
+}
+
+#[derive(IntoElement)]
+struct Mark {
+    id: ElementId,
+    palette: Palette,
+    state: State,
+    size: Size,
+    slot: f32,
+    reduce_motion: bool,
+}
+
+impl RenderOnce for Mark {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self {
+            id,
+            palette,
+            state,
+            size,
+            slot,
+            reduce_motion,
+        } = self;
+        let memory = window.use_keyed_state(id.clone(), cx, |_, _| Memory::new(state));
+        let (change, painted) = memory.update(cx, |memory, _| {
+            let change = memory.show(state, Instant::now(), reduce_motion);
+            (change, Rc::clone(&memory.painted))
+        });
+        let slot = div().flex_none().w(px(slot)).min_h(px(slot));
+        match state.cycle_ms() {
+            Some(ms) if !reduce_motion => slot
+                .with_animation(id, looping(ms), move |slot, phase| {
+                    let inks = showing(state, &palette, &state.frame(phase), change);
+                    slot.child(grid(Rc::clone(&painted), size, inks))
+                })
+                .into_any_element(),
+            _ => {
+                if change.is_some() {
+                    // A still mark has no animation of its own to bring the change's next frame.
+                    window.request_animation_frame();
+                }
+                let inks = showing(state, &palette, &state.still(), change);
+                slot.child(grid(painted, size, inks)).into_any_element()
+            }
+        }
+    }
+}
+
+/// What a mark keeps from one frame to the next: the state it last showed, the change to that
+/// state if one is under way, and the cells as they were last painted.
+struct Memory {
+    state: State,
+    change: Option<Change>,
+    /// Written each time the mark is painted, so a change starts from what was on screen.
+    painted: Rc<Shared<Option<Inks>>>,
+}
+
+/// A change under way: the cells it started from and when.
+#[derive(Clone, Copy)]
+struct Change {
+    from: Inks,
+    started: Instant,
+}
+
+impl Memory {
+    fn new(state: State) -> Self {
+        Self {
+            state,
+            change: None,
+            painted: Rc::new(Shared::new(None)),
+        }
+    }
+
+    /// Shows `state` at `now`, and gives the change in progress as the cells it started from and
+    /// how long it has run. A state other than the last one starts a change from the cells as
+    /// last painted; with nothing painted yet, or less motion asked for, it is simply shown. A
+    /// change that has run its course is over.
+    fn show(
+        &mut self,
+        state: State,
+        now: Instant,
+        reduce_motion: bool,
+    ) -> Option<(Inks, Duration)> {
+        if state != self.state {
+            self.state = state;
+            self.change = self.painted.get().map(|from| Change { from, started: now });
+        }
+        if reduce_motion {
+            self.change = None;
+        }
+        let change = self.change?;
+        let elapsed = now.saturating_duration_since(change.started);
+        if morph::over(elapsed) {
+            self.change = None;
+            return None;
+        }
+        Some((change.from, elapsed))
+    }
+}
+
+/// The cells to paint for `frame` of `state`, part way through `change` if one is under way.
+fn showing(state: State, p: &Palette, frame: &Frame, change: Option<(Inks, Duration)>) -> Inks {
+    let to = morph::inks(state, p, frame);
+    change.map_or(to, |(from, elapsed)| {
+        morph::morph(&from, &to, state.moving_cells(), elapsed)
+    })
 }
 
 /// A row of cells as wide as its cells and one cell high, for a line of text to centre it in.
@@ -72,19 +180,24 @@ fn looping(ms: u64) -> Animation {
     Animation::new(Duration::from_millis(ms)).repeat_synced()
 }
 
-#[derive(Clone, Copy)]
-struct Colors {
-    lit: u32,
-    /// Unlit cells are this color at [`OFF_ALPHA`].
-    off: u32,
-}
-
 /// The color unlit cells show: the text color at [`OFF_ALPHA`], the board's `--cell-off`.
 fn unlit(text: u32) -> Hsla {
     Hsla {
         a: OFF_ALPHA,
         ..rgb(text).into()
     }
+}
+
+/// A cell's ink as gpui paints it, its opacity folded into the alpha.
+fn hsla(ink: Ink) -> Hsla {
+    let color = ink.color;
+    Rgba {
+        r: color.r,
+        g: color.g,
+        b: color.b,
+        a: ink.alpha(),
+    }
+    .into()
 }
 
 /// The color each cell of `row` shows, with a running step's cell at `live` alpha.
@@ -120,23 +233,21 @@ fn square(window: &mut Window, x: f32, y: f32, side: f32, radius: f32, color: Hs
     );
 }
 
-/// The nine cells as `frame` lights them, filling the slot they are put in.
-fn grid(colors: Colors, size: Size, frame: Frame) -> impl IntoElement {
+/// The nine cells in `inks`, filling the slot they are put in. Painting them writes them to
+/// `painted`, for the next change to start from.
+fn grid(painted: Rc<Shared<Option<Inks>>>, size: Size, inks: Inks) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, (), window, _| paint_grid(bounds, colors, size, frame, window),
+        move |bounds, (), window, _| {
+            paint_grid(bounds, size, &inks, window);
+            painted.set(Some(inks));
+        },
     )
     .absolute()
     .size_full()
 }
 
-fn paint_grid(
-    bounds: Bounds<Pixels>,
-    colors: Colors,
-    size: Size,
-    frame: Frame,
-    window: &mut Window,
-) {
+fn paint_grid(bounds: Bounds<Pixels>, size: Size, inks: &Inks, window: &mut Window) {
     let scale = window.scale_factor();
     let (cell, gap) = (whole(size.cell, scale), whole(size.gap, scale));
     let span = 3.0 * cell + 2.0 * gap;
@@ -146,13 +257,10 @@ fn paint_grid(
     let left = device(f32::from(bounds.origin.x) + (width - span) / 2.0, scale);
     let top = device(f32::from(bounds.origin.y) + drop - span / 2.0, scale);
 
-    let lit: Hsla = rgb(colors.lit).into();
-    let off = unlit(colors.off);
-    for (index, shown) in (0u8..).zip(frame) {
+    for (index, &ink) in (0u8..).zip(inks) {
         let x = left + f32::from(index % 3) * (cell + gap);
         let y = top + f32::from(index / 3) * (cell + gap);
-        let color = shown.map_or(off, |alpha| Hsla { a: alpha, ..lit });
-        square(window, x, y, cell, size.radius(), color);
+        square(window, x, y, cell, size.radius(), hsla(ink));
     }
 }
 
@@ -181,12 +289,21 @@ fn paint_line(bounds: Bounds<Pixels>, shades: &[Hsla], window: &mut Window) {
 
 #[cfg(test)]
 mod tests {
-    use super::{looping, shades, unlit};
+    use super::{Memory, hsla, looping, shades, showing, unlit};
     use ch_ui::cell_row::{Risk, Step, meter, strip};
     use ch_ui::cells::{OFF_ALPHA, State};
+    use ch_ui::morph::{self, Ink, Inks};
     use ch_ui::{DARK, LIGHT};
     use gpui_kit::{Hsla, rgb};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    fn still(state: State) -> Inks {
+        morph::inks(state, &LIGHT, &state.still())
+    }
 
     #[test]
     fn every_moving_state_loops_on_the_displays_frames_for_its_own_cycle() {
@@ -216,6 +333,116 @@ mod tests {
             assert!((off.a - OFF_ALPHA).abs() < 1e-6);
             assert!((off.h - text.h).abs() < 1e-6 && (off.l - text.l).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn a_still_mark_paints_the_colors_it_painted_before_it_could_change() {
+        for p in [LIGHT, DARK] {
+            for state in State::ALL {
+                let lit: Hsla = rgb(state.color(&p)).into();
+                let inks = morph::inks(state, &p, &state.still());
+                for (ink, shown) in inks.into_iter().zip(state.still()) {
+                    let expected = shown.map_or(unlit(p.text), |a| Hsla { a, ..lit });
+                    let painted = hsla(ink);
+                    assert!(
+                        (painted.h - expected.h).abs() < 1e-4
+                            && (painted.s - expected.s).abs() < 1e-4
+                            && (painted.l - expected.l).abs() < 1e-4
+                            && (painted.a - expected.a).abs() < 1e-4,
+                        "{state:?}: {painted:?} against {expected:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mark_shows_its_first_state_at_once() {
+        let mut memory = Memory::new(State::Idle);
+        let now = Instant::now();
+        assert_eq!(memory.show(State::Idle, now, false), None);
+        assert_eq!(
+            memory.show(State::NeedsYou, now, false),
+            None,
+            "nothing was painted, so there is nothing to change from"
+        );
+    }
+
+    #[test]
+    fn a_new_state_comes_in_from_the_cells_last_painted_and_is_over_at_230_ms() {
+        let mut memory = Memory::new(State::Idle);
+        memory.painted.set(Some(still(State::Idle)));
+        let start = Instant::now();
+
+        let begun = memory.show(State::NeedsYou, start, false);
+        assert_eq!(begun, Some((still(State::Idle), ms(0))));
+        let midway = memory.show(State::NeedsYou, start + ms(100), false);
+        assert_eq!(midway, Some((still(State::Idle), ms(100))));
+        assert_eq!(memory.show(State::NeedsYou, start + ms(230), false), None);
+        assert_eq!(
+            memory.show(State::NeedsYou, start + ms(100), false),
+            None,
+            "an ended change does not come back"
+        );
+    }
+
+    #[test]
+    fn a_change_that_comes_mid_change_starts_from_what_was_on_screen() {
+        let mut memory = Memory::new(State::Idle);
+        memory.painted.set(Some(still(State::Idle)));
+        let start = Instant::now();
+        let (from, _) = memory
+            .show(State::NeedsYou, start, false)
+            .expect("a change");
+        let midway = morph::morph(
+            &from,
+            &still(State::NeedsYou),
+            State::NeedsYou.moving_cells(),
+            ms(90),
+        );
+        memory.painted.set(Some(midway));
+
+        let retarget = memory.show(State::Failed, start + ms(90), false);
+        assert_eq!(retarget, Some((midway, ms(0))));
+    }
+
+    #[test]
+    fn with_less_motion_a_new_state_is_simply_shown() {
+        let mut memory = Memory::new(State::Idle);
+        memory.painted.set(Some(still(State::Idle)));
+        let start = Instant::now();
+        assert_eq!(memory.show(State::Landed, start, true), None);
+
+        assert!(memory.show(State::Failed, start, false).is_some());
+        assert_eq!(
+            memory.show(State::Failed, start + ms(20), true),
+            None,
+            "a change under way stops when less motion is asked for"
+        );
+    }
+
+    #[test]
+    fn the_cells_painted_follow_the_change() {
+        let (from, to) = (still(State::Idle), still(State::Review));
+        let frame = State::Review.still();
+        assert_eq!(showing(State::Review, &LIGHT, &frame, None), to);
+        assert_eq!(
+            showing(State::Review, &LIGHT, &frame, Some((from, ms(0)))),
+            from
+        );
+        let end = showing(State::Review, &LIGHT, &frame, Some((from, ms(230))));
+        assert!(
+            end.iter().zip(&to).all(|(a, b)| painted_alike(*a, *b)),
+            "the mixed colors land on the new state's to within rounding"
+        );
+    }
+
+    fn painted_alike(a: Ink, b: Ink) -> bool {
+        let (x, y) = (hsla(a), hsla(b));
+        (x.h - y.h).abs() < 1e-4
+            && (x.s - y.s).abs() < 1e-4
+            && (x.l - y.l).abs() < 1e-4
+            && (x.a - y.a).abs() < 1e-4
     }
 
     #[test]

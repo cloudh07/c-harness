@@ -142,11 +142,13 @@ pub fn open(cx: &mut App) -> Result<()> {
                     )
                 })
             });
+            let morph = [LIGHT, DARK].map(|p| cx.new(|cx| cells::StateMorph::new(p, cx)));
             Gallery {
                 trace,
                 page,
                 live,
                 copy,
+                morph,
             }
         })
     })
@@ -185,6 +187,9 @@ struct Gallery {
     live: [Entity<Segmented>; 2],
     /// A Copy button in each theme, light then dark, that can be pressed on the button page.
     copy: [Entity<CopyButton>; 2],
+    /// The state morph specimen in each theme, light then dark, for the cells page. Its clock
+    /// only redraws it, so it costs a window that does not show it nothing but a timer.
+    morph: [Entity<cells::StateMorph>; 2],
 }
 
 impl Render for Gallery {
@@ -212,9 +217,10 @@ impl Render for Gallery {
             }
             (None, Page::Cells) => {
                 let reduce_motion = cx.reduce_motion();
+                let [light, dark] = self.morph.clone().map(AnyView::from);
                 window
-                    .child(cells::column("light", LIGHT, reduce_motion))
-                    .child(cells::column("dark", DARK, reduce_motion))
+                    .child(cells::column("light", LIGHT, light, reduce_motion))
+                    .child(cells::column("dark", DARK, dark, reduce_motion))
             }
             (None, Page::States) => {
                 let reduce_motion = cx.reduce_motion();

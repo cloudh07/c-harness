@@ -287,6 +287,12 @@ Notable changes to C-Harness. The format follows
   shows the Copy button held on `Copied`, at rest, and live.
 - `ch-ui`: tests hold the board's contrast targets on every ground in both themes (text 7:1,
   muted and faint text 4.5:1) and that a closer surface is never darker than the one behind it.
+- `ch-app`: a nine-cell mark that is given a new state changes to it cell by cell, from the top
+  left to the bottom right: each cell fades for 70 ms, 20 ms after the one before, so the whole
+  change takes 230 ms. It starts from the cells as they were last drawn, so a change that comes
+  part way through another, or while the mark moves, does not jump. A mark shows its first state
+  at once, and with reduced motion every change is instant. The gallery's cells page shows one
+  48 px mark going through the states every 1.8 seconds; with reduced motion it stays on Idle.
 - `ch-app`: Land is off while a checklist item blocks it: the last check failed or timed out,
   the work changed while the check ran, the runner never recorded which work it checked, the
   runner is too old to scan, the branch name is one git refuses or is the base branch, or the

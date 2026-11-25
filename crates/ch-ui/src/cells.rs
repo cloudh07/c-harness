@@ -263,6 +263,17 @@ impl State {
         self.pattern().is_some()
     }
 
+    /// The cells the state's motion drives, cells 1 to 9 at indices 0 to 8. A change into this
+    /// state gives these cells the motion's opacity at once; see [`crate::morph`].
+    #[must_use]
+    pub fn moving_cells(self) -> [bool; 9] {
+        let mut cells = [false; 9];
+        for &(cell, _) in self.pattern().map_or(&[][..], |pattern| pattern.cells) {
+            cells[usize::from(cell - 1)] = true;
+        }
+        cells
+    }
+
     /// How long one cycle of the state's motion takes, if it moves.
     #[must_use]
     pub fn cycle_ms(self) -> Option<u64> {
@@ -367,6 +378,21 @@ mod tests {
             let frame = State::Working.frame(f32::from(step) / 8.0);
             assert!(close(alpha(&frame, cell).unwrap(), 1.0), "step {step}");
             assert_eq!(alpha(&frame, 5), None, "step {step}");
+        }
+    }
+
+    #[test]
+    fn the_cells_a_state_moves_are_the_ones_its_motion_drives_on_the_board() {
+        let moving = |state: State| -> Vec<u8> {
+            (1u8..=9)
+                .filter(|&cell| state.moving_cells()[usize::from(cell - 1)])
+                .collect()
+        };
+        assert_eq!(moving(State::Working), [1, 2, 3, 4, 6, 7, 8, 9]);
+        assert_eq!(moving(State::Waiting), [4, 5, 6]);
+        assert_eq!(moving(State::Writing), [1, 2, 3, 7, 8]);
+        for state in State::ALL.into_iter().filter(|state| !state.moves()) {
+            assert_eq!(moving(state), [0u8; 0], "{state:?}");
         }
     }
 
