@@ -120,14 +120,23 @@ impl SessionView {
             )
     }
 
-    fn restore_checkpoint(&mut self, turn: u32, cx: &mut Context<Self>) {
+    /// Asks the runner to put the worktree back to checkpoint `turn`, from this panel or from a
+    /// marker in the thread.
+    pub(in crate::session_view) fn restore_checkpoint(
+        &mut self,
+        turn: u32,
+        cx: &mut Context<Self>,
+    ) {
         if let Phase::Live(live) = &mut self.phase
             && live.driver.can_restore()
-            && !live.driver.restore(turn)
         {
-            self.message = Some(Err(
-                "The runner is gone, so nothing was restored.".to_string()
-            ));
+            if live.driver.restore(turn) {
+                live.restoring_to = Some(turn);
+            } else {
+                self.message = Some(Err(
+                    "The runner is gone, so nothing was restored.".to_string()
+                ));
+            }
         }
         cx.notify();
     }

@@ -196,6 +196,9 @@ pub struct Session {
     turn_diff: Option<TurnDiff>,
     // `None` until the runner lists them, which it does only for a session worktree.
     checkpoints: Option<Vec<Checkpoint>>,
+    // The checkpoint the working tree matches, while that is known: set by a save or a restore,
+    // cleared once the agent touches a tool again.
+    tree_at: Option<u32>,
     notices: Vec<Notice>,
     warnings: Vec<Failure>,
     failure: Option<Failure>,
@@ -279,6 +282,12 @@ impl Session {
     /// Saved checkpoints in turn order; empty while they are off.
     pub fn checkpoints(&self) -> &[Checkpoint] {
         self.checkpoints.as_deref().unwrap_or_default()
+    }
+
+    /// The turn of the checkpoint the working tree matches, if known. A prompt sent while this
+    /// is set can be undone by restoring that checkpoint.
+    pub fn tree_at(&self) -> Option<u32> {
+        self.tree_at
     }
 
     pub fn notices(&self) -> &[Notice] {
@@ -449,17 +458,25 @@ impl Session {
                 for checkpoint in checkpoints {
                     checkpoints::add(&mut list, checkpoint);
                 }
+                // Only a fresh worktree is known to match its base. A resumed one may have
+                // changed after its last save.
+                self.tree_at = list.is_empty().then_some(0);
                 self.checkpoints = Some(list);
             }
             RunnerFrame::Checkpointed { checkpoint, .. } => {
                 if let Some(list) = &mut self.checkpoints {
                     checkpoints::add(list, checkpoint);
                 }
+                // A save that lands after the next run began no longer describes the tree.
+                if !matches!(self.phase, Phase::Running | Phase::Starting) {
+                    self.tree_at = Some(checkpoint.turn);
+                }
             }
             RunnerFrame::Restored { turn, .. } => {
                 // Both diffs describe a tree that is gone.
                 self.last_diff = None;
                 self.turn_diff = None;
+                self.tree_at = Some(*turn);
                 let list = self.checkpoints.as_deref().unwrap_or_default();
                 checkpoints::note_restore(&mut self.notices, list, *turn);
             }
@@ -567,6 +584,8 @@ impl Session {
 
     fn on_tool_start(&mut self, frame: &Value) {
         self.heard = true;
+        // Any tool may write to the worktree.
+        self.tree_at = None;
         let Some(id) = frame["toolCallId"].as_str() else {
             return;
         };
@@ -581,6 +600,7 @@ impl Session {
     }
 
     fn on_tool_end(&mut self, frame: &Value) {
+        self.tree_at = None;
         let Some(id) = frame["toolCallId"].as_str() else {
             return;
         };

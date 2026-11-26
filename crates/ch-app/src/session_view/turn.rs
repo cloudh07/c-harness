@@ -12,10 +12,11 @@ use ch_ui::cells::State;
 use ch_ui::thread::column as thread_column;
 use gpui_kit::{ClickEvent, Context, Div, ElementId, ParentElement, SharedString, Styled, div, px};
 
+use super::marks::Marker;
 use super::trace::{Piece, StepLook, Steps, Traces, pieces, settled_header, steps};
 use super::{Phase, SessionView};
 use crate::reply_rows::{Above, Doing, End, prompt_bubble, reply_body, reply_column, reply_end};
-use crate::thread_rows::{Elapsed, Out};
+use crate::thread_rows::{Elapsed, Out, checkpoint_marker, restore_button, restoring_marker};
 use crate::trace_rows::{Fold, TraceHeader, TraceStep, part, trace};
 use crate::widgets::muted;
 
@@ -39,6 +40,8 @@ pub(super) struct Turn<'a> {
     pub approval: Option<&'a ApprovalRequest>,
     /// The turn under way or just ended, rather than one the thread has moved past.
     pub current: bool,
+    /// The checkpoint above the prompt, which puts the tree back to before it.
+    pub marker: Option<Marker>,
 }
 
 /// What a trace is to its turn.
@@ -175,6 +178,29 @@ fn trace_view(
     trace(id, p, header, rows, reduce_motion)
 }
 
+/// The marker above the prompt of turn `id`. Its Restore button asks for the checkpoint.
+fn marker_view(
+    cx: &Context<SessionView>,
+    p: Palette,
+    id: &str,
+    marker: Marker,
+    reduce_motion: bool,
+) -> Div {
+    match marker {
+        Marker::Saved { number, enabled } => {
+            let restore = restore_button(p, format!("{id}/restore"), enabled).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.restore_checkpoint(number, cx);
+                }),
+            );
+            checkpoint_marker(p, number, restore)
+        }
+        Marker::Restoring(number) => {
+            restoring_marker(format!("{id}/restoring"), p, number, reduce_motion)
+        }
+    }
+}
+
 /// One prompt and its reply, with the traces of the tools the agent ran between its stretches
 /// of text, and the line that says how the reply ended.
 pub(super) fn turn(
@@ -234,12 +260,18 @@ pub(super) fn turn(
     } else {
         reply_column().gap(px(thread_column::GAP)).children(column)
     };
+    let prompted = !turn.prompt.is_empty();
+    let marker = turn
+        .marker
+        .filter(|_| prompted)
+        .map(|marker| marker_view(cx, p, turn.id, marker, reduce_motion));
     div()
         .flex()
         .flex_col()
         .gap(px(thread_column::GAP))
+        .children(marker)
         .children(
-            (!turn.prompt.is_empty())
+            prompted
                 .then(|| prompt_bubble(format!("{}/prompt", turn.id), p, turn.prompt.to_owned())),
         )
         .child(reply)

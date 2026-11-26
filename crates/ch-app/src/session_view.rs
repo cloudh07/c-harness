@@ -7,6 +7,7 @@ mod finished;
 mod follow;
 mod header;
 mod leftovers;
+mod marks;
 mod now;
 mod resume;
 mod review;
@@ -91,6 +92,10 @@ struct Live {
     stopped: bool,
     /// The tool calls of the turns this run finished, and which traces the person folded.
     traces: trace::Traces,
+    /// The checkpoint each prompt this run sent can rewind to.
+    marks: marks::Marks,
+    /// The checkpoint the latest restore asked for, so its marker can say it is under way.
+    restoring_to: Option<u32>,
     finished: finished::Run,
 }
 
@@ -453,6 +458,8 @@ impl SessionView {
             waiting: false,
             stopped: false,
             traces: trace::Traces::default(),
+            marks: marks::Marks::default(),
+            restoring_to: None,
             finished: finished::Run::default(),
         }))
     }
@@ -477,6 +484,8 @@ impl SessionView {
         let accepted = if let Phase::Live(live) = &mut self.phase {
             let previous = live.driver.reply().to_string();
             let calls = live.driver.run_tool_calls().to_vec();
+            // Read before the prompt goes out, which starts a run that may touch the tree.
+            let tree_at = live.driver.session().tree_at();
             let sent = live.driver.prompt(&text);
             if sent {
                 if live.first_prompt.is_empty() {
@@ -486,7 +495,9 @@ impl SessionView {
                 if let Some(turn) = finished_turn(earlier, previous) {
                     live.turns.push(turn);
                     live.traces.finish_turn(calls);
+                    live.marks.finish_turn();
                 }
+                live.marks.sent(tree_at);
                 live.stopped = false;
             }
             sent

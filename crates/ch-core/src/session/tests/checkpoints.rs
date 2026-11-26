@@ -189,6 +189,67 @@ fn restore_notes(session: &Session) -> Vec<&str> {
         .collect()
 }
 
+const TOOL_START: &str = r#"{"type":"tool_execution_start","toolCallId":"t1","toolName":"edit"}"#;
+const TOOL_END: &str =
+    r#"{"type":"tool_execution_end","toolCallId":"t9","toolName":"edit","isError":false}"#;
+
+#[test]
+fn only_a_fresh_list_says_the_tree_is_at_its_base() {
+    let mut session = reviewing();
+    assert_eq!(session.tree_at(), None, "unknown before the list");
+    listed(&mut session, &[]);
+    assert_eq!(session.tree_at(), Some(0));
+
+    let mut resumed = reviewing();
+    listed(&mut resumed, &[checkpoint(2, CheckpointKind::Run)]);
+    assert_eq!(
+        resumed.tree_at(),
+        None,
+        "the tree may have moved since the save"
+    );
+}
+
+#[test]
+fn a_save_or_a_restore_says_where_the_tree_is() {
+    let mut session = reviewing();
+    listed(&mut session, &[]);
+    saved(&mut session, "c1", &checkpoint(1, CheckpointKind::Run));
+    assert_eq!(session.tree_at(), Some(1));
+    saved(
+        &mut session,
+        "r1",
+        &checkpoint(2, CheckpointKind::BeforeRestore),
+    );
+    assert_eq!(session.tree_at(), Some(2));
+    say(
+        &mut session,
+        &json!({ "type": "ch_restored", "id": "r1", "turn": 1 }),
+    );
+    assert_eq!(session.tree_at(), Some(1));
+}
+
+#[test]
+fn a_tool_call_leaves_the_tree_unknown() {
+    for frame in [TOOL_START, TOOL_END] {
+        let mut session = reviewing();
+        listed(&mut session, &[]);
+        feed(&mut session, frame);
+        assert_eq!(session.tree_at(), None, "{frame}");
+    }
+}
+
+#[test]
+fn a_save_that_lands_during_the_next_run_is_not_the_tree() {
+    let mut session = running();
+    listed(&mut session, &[]);
+    saved(&mut session, "c1", &checkpoint(1, CheckpointKind::Run));
+    assert_eq!(session.tree_at(), Some(0), "the run is still going");
+    assert_eq!(turns(&session), [1], "the save still joins the list");
+
+    session.apply_action(&crate::ClientAction::StartSent);
+    assert_eq!(session.tree_at(), None, "a new start forgets it");
+}
+
 #[test]
 fn checkpoint_and_restore_errors_are_warnings() {
     let mut session = reviewing();

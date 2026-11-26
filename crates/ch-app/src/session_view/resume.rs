@@ -7,7 +7,7 @@ use std::sync::mpsc::TryRecvError;
 use ch_runtime::LeftoverKind;
 use gpui_kit::Context;
 
-use super::{Live, Phase, SessionView, finished, trace};
+use super::{Live, Phase, SessionView, finished, marks, trace};
 use crate::driver::{self, Driver, EarlierTurns};
 use crate::launch::{self, Launched, Resumed};
 use crate::ledger::Ledger;
@@ -165,6 +165,8 @@ fn go_live_resumed(session: &str, place: Place, resumed: Resumed) -> Result<Live
         waiting: needs_you,
         stopped: false,
         traces: trace::Traces::default(),
+        marks: marks::Marks::default(),
+        restoring_to: None,
         finished: finished::Run::default(),
     })
 }
@@ -191,6 +193,7 @@ impl Live {
         let (thread, replaced, problem) = with_earlier(thread, earlier);
         if replaced {
             self.traces.forget_turns();
+            self.marks.forget_turns();
         }
         Thread {
             turns: self.turns,

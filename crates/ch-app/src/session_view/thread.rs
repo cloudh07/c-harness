@@ -1,24 +1,24 @@
 //! The thread in the middle of the screen: each prompt, the reply it got, and what the agent did
 //! along the way.
 
-use ch_core::SessionState;
+use ch_core::{Notice, RESTORE_NOTICE, SessionState};
 use ch_ui::ring::MD;
+use ch_ui::thread::column;
 use ch_ui::{Palette, Status};
-use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, px, rgb};
+use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
+use super::marks::{self, Marker};
 use super::turn::{self, Turn};
 use super::{Live, OpenSettings, Phase, SessionView, list, now};
 use crate::assets::{Icon, icon};
-use crate::brand;
 use crate::panels;
 use crate::reply_rows::{End, prompt_bubble};
 use crate::ring::in_flight;
+use crate::thread_rows::{empty_thread, restoring_marker, settled};
 use crate::view_model::EMPTY_RUN_NOTE;
 use crate::widgets::{Tone, banner, button, card, muted};
 
-const MARK_SIZE: f32 = 48.0;
 const INLINE_ICON: f32 = 14.0;
-const INTRO_WIDTH: f32 = 520.0;
 
 impl SessionView {
     pub(super) fn body(&self, cx: &mut Context<Self>) -> Div {
@@ -66,33 +66,11 @@ impl SessionView {
         }
     }
 
+    /// The board's empty thread, then what Settings still needs and the sessions an earlier run
+    /// left behind.
     fn empty_state(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let problems = self.settings.problems();
-        let intro = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_3()
-            .text_center()
-            .child(brand::mark(p, px(MARK_SIZE)))
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("What should the agent change?"),
-            )
-            .child(
-                div()
-                    .max_w(px(INTRO_WIDTH))
-                    .text_sm()
-                    .text_color(rgb(p.text_muted))
-                    .child(
-                        "Describe one change below. The agent works on it in a fresh git \
-                         worktree, asks before risky tool calls, and you review the diff and \
-                         checks before anything is pushed.",
-                    ),
-            );
         let setup = (!problems.is_empty()).then(|| {
             div()
                 .flex()
@@ -113,9 +91,8 @@ impl SessionView {
         div()
             .flex()
             .flex_col()
-            .gap_6()
-            .pt(px(64.0))
-            .child(intro)
+            .gap(px(column::GAP))
+            .child(empty_thread("empty-thread", p, cx.reduce_motion()))
             .children(setup)
             .children(self.leftovers_card(cx))
     }
@@ -130,10 +107,11 @@ impl SessionView {
         } else {
             panels::landing(p, session.landing(), &self.settings.github_repo)
         };
+        let turns = live.turns.len();
         div()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap(px(column::GAP))
             .children((live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))))
             .children(live.turns.iter().enumerate().map(|(i, (prompt, reply))| {
                 let id = format!("turn-{i}");
@@ -141,21 +119,27 @@ impl SessionView {
                     id: &id,
                     prompt,
                     reply,
-                    calls: live.traces.past(i, live.turns.len()),
+                    calls: live.traces.past(i, turns),
                     end: (!reply.is_empty()).then_some(End::Complete { held: false }),
                     approval: None,
                     current: false,
+                    marker: marker_of(live, live.marks.past(i, turns)),
                 };
                 turn::turn(cx, p, &live.traces, past, reduce_motion)
             }))
             .children(current_turn(cx, p, live, reduce_motion))
+            .children(
+                restore_at_foot(live)
+                    .map(|number| restoring_marker("restoring-foot", p, number, reduce_motion)),
+            )
+            .children(restored(session.notices()).map(|words| settled(p, Icon::Undo, words)))
             .children(
                 (session.run_was_empty() && session.checkpoints_on())
                     .then(|| muted(p, EMPTY_RUN_NOTE)),
             )
             .children(panels::failure(p, session.failure()))
             .children(panels::warnings(p, session.warnings()))
-            .children(panels::notices(p, session.notices()))
+            .children(panels::notices(p, &other_notices(session.notices())))
             .children(self.disconnected().then(|| {
                 banner(
                     p,
@@ -227,8 +211,50 @@ fn current_turn(
         end,
         approval: live.driver.session().pending_approvals().first(),
         current: true,
+        marker: marker_of(live, live.marks.now()),
     };
     Some(turn::turn(cx, p, &live.traces, current, reduce_motion))
+}
+
+/// The checkpoint a restore under way is putting back.
+fn restoring(live: &Live) -> Option<u32> {
+    live.restoring_to.filter(|_| live.driver.restoring())
+}
+
+/// The marker over a prompt this run sent while the tree matched checkpoint `mark`.
+fn marker_of(live: &Live, mark: Option<u32>) -> Option<Marker> {
+    marks::marker(
+        mark,
+        live.driver.session().checkpoints(),
+        restoring(live),
+        live.driver.can_restore(),
+    )
+}
+
+/// A restore under way whose checkpoint no prompt on screen carries, such as the start: its
+/// marker goes at the foot of the thread, where the restored line will be.
+fn restore_at_foot(live: &Live) -> Option<u32> {
+    let number = restoring(live)?;
+    let drawn = live.marks.shows(number) && marker_of(live, Some(number)).is_some();
+    (!drawn).then_some(number)
+}
+
+/// What the core said when the working tree last went back to a checkpoint. The thread draws it
+/// as a settled line rather than a banner.
+fn restored(notices: &[Notice]) -> Option<String> {
+    notices
+        .iter()
+        .rfind(|n| n.kind == RESTORE_NOTICE)
+        .map(|n| n.message.clone())
+}
+
+/// The notices the thread still draws as banners: all but the restore's.
+fn other_notices(notices: &[Notice]) -> Vec<Notice> {
+    notices
+        .iter()
+        .filter(|n| n.kind != RESTORE_NOTICE)
+        .cloned()
+        .collect()
 }
 
 fn hidden_note(hidden: usize) -> String {
@@ -245,11 +271,33 @@ fn working(p: Palette, text: &'static str) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::hidden_note;
+    use super::*;
+
+    fn notice(kind: &str, message: &str) -> Notice {
+        Notice {
+            kind: kind.to_string(),
+            message: message.to_string(),
+        }
+    }
 
     #[test]
     fn the_hidden_note_counts_turns() {
         assert_eq!(hidden_note(1), "1 earlier turn is not shown.");
         assert_eq!(hidden_note(3), "3 earlier turns are not shown.");
+    }
+
+    #[test]
+    fn the_restore_notice_becomes_the_restored_line_and_the_rest_stay_banners() {
+        let config = notice("omp_config", "The repository carries its own omp config.");
+        let back = notice(RESTORE_NOTICE, "The working tree is back at checkpoint 2.");
+        let notices = [config.clone(), back];
+        assert_eq!(
+            restored(&notices).as_deref(),
+            Some("The working tree is back at checkpoint 2.")
+        );
+        assert_eq!(other_notices(&notices), std::slice::from_ref(&config));
+
+        assert_eq!(restored(std::slice::from_ref(&config)), None);
+        assert_eq!(other_notices(&[]), []);
     }
 }

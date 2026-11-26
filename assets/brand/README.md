@@ -19,9 +19,9 @@ can review and land.
 16, 24 and 32 px, the full one at 48, 64, 128 and 256 px. Re-render it whenever either SVG
 changes.
 
-The app draws the same shapes from `crates/ch-app/assets/brand`, one file per tone, because
-GPUI paints each SVG in a single color. A test in `crates/ch-app/src/brand.rs` fails if the two
-sets drift apart.
+Inside the app only the design board's small mark appears, in the sidebar header: three open
+arcs on a 20-unit grid in the text, muted and faint colors. It is drawn from
+`crates/ch-app/assets/brand`, one file per tone, because GPUI paints each SVG in a single color.
 
 ## Rules
 

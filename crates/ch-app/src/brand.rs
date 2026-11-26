@@ -1,37 +1,18 @@
 //! The C-Harness mark: three arcs closing on a core. `svg()` paints one color per file, so the
 //! mark is drawn as one lane per tone, stacked in the same box.
 //!
-//! Two drawings exist. The published mark, in the repository's `assets/brand`, is drawn on a
-//! 100-unit grid in the brand colors and is what [`mark`] shows. The design board draws its own
-//! small mark for the sidebar header: three open arcs on a 20-unit grid in the text, muted and
-//! faint colors, so it sits in the shell's neutral ramp. [`lockup`] uses that one.
+//! The published mark, in the repository's `assets/brand`, is drawn on a 100-unit grid in the
+//! brand colors for the README and the app icon. The app draws only the design board's small
+//! mark for the sidebar header: three open arcs on a 20-unit grid in the text, muted and faint
+//! colors, so it sits in the shell's neutral ramp. [`lockup`] uses it.
 
 use ch_ui::{Palette, tokens};
 use gpui_kit::{Div, FontWeight, IntoElement, ParentElement, Pixels, Styled, div, px, rgb, svg};
 
-/// At or below this size the three arcs blur together, so the two-arc compact mark is drawn.
-const COMPACT_MAX: f32 = 32.0;
 /// The board's small mark, as the sidebar header draws it.
 const SMALL: f32 = 20.0;
 /// Between the small mark and the product name.
 const LOCKUP_GAP: f32 = 8.0;
-
-fn lanes(p: Palette, size: Pixels) -> Vec<(&'static str, u32)> {
-    if size <= px(COMPACT_MAX) {
-        vec![
-            ("brand/compact-outer.svg", p.mark.outer),
-            ("brand/compact-inner.svg", p.mark.middle),
-            ("brand/compact-core.svg", p.mark.core),
-        ]
-    } else {
-        vec![
-            ("brand/outer.svg", p.mark.outer),
-            ("brand/middle.svg", p.mark.middle),
-            ("brand/inner.svg", p.mark.inner),
-            ("brand/core.svg", p.mark.core),
-        ]
-    }
-}
 
 /// The board's small mark, lane by lane: the outer arc and the core in the text color, the
 /// middle arc muted and the inner arc faint.
@@ -61,11 +42,6 @@ fn stack(size: Pixels, lanes: impl IntoIterator<Item = (&'static str, u32)>) -> 
         }))
 }
 
-/// The published mark at `size`.
-pub fn mark(p: Palette, size: Pixels) -> Div {
-    stack(size, lanes(p, size))
-}
-
 /// The board's small mark next to the product name, for the sidebar header.
 pub fn lockup(p: Palette) -> impl IntoElement {
     let ui = tokens::text::UI;
@@ -90,36 +66,9 @@ mod tests {
     use crate::assets::Assets;
     use gpui_kit::AssetSource;
 
-    /// The part of a lane file that says where it draws: a path's `d` or a circle's radius.
-    fn geometry(svg: &str) -> String {
-        let key = if svg.contains("<path") {
-            "d=\""
-        } else {
-            "r=\""
-        };
-        let start = svg.find(key).expect("lane has geometry") + key.len();
-        let end = start + svg[start..].find('"').expect("closed attribute");
-        format!("{key}{}\"", &svg[start..end])
-    }
-
     fn lane(path: &str) -> String {
         let bytes = Assets.load(path).ok().flatten().expect(path);
         String::from_utf8(bytes.into_owned()).expect("utf-8")
-    }
-
-    #[test]
-    fn lanes_redraw_the_published_marks() {
-        let full = include_str!("../../../assets/brand/mark-on-dark.svg");
-        let compact = include_str!("../../../assets/brand/mark-compact.svg");
-        for (size, whole) in [(px(64.0), full), (px(16.0), compact)] {
-            for (path, _) in lanes(ch_ui::DARK, size) {
-                let shape = geometry(&lane(path));
-                assert!(
-                    whole.contains(&shape),
-                    "{path}: {shape} is not in the published mark"
-                );
-            }
-        }
     }
 
     #[test]
@@ -137,12 +86,5 @@ mod tests {
             lanes.map(|(_, color)| color),
             [p.text, p.text_muted, p.text_faint, p.text]
         );
-    }
-
-    #[test]
-    fn small_sizes_use_the_compact_mark() {
-        assert_eq!(lanes(ch_ui::DARK, px(16.0)).len(), 3);
-        assert_eq!(lanes(ch_ui::DARK, px(32.0)).len(), 3);
-        assert_eq!(lanes(ch_ui::DARK, px(48.0)).len(), 4);
     }
 }

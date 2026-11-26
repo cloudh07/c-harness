@@ -147,7 +147,7 @@ fn checkpoints(p: Palette, reduce_motion: bool) -> Div {
         Shown::Hover,
     );
     let bodies = [
-        checkpoint_marker(p, CHECKPOINT, restore_button(p, "restore")),
+        checkpoint_marker(p, CHECKPOINT, restore_button(p, "restore", true)),
         checkpoint_marker(p, CHECKPOINT, hovered),
         restoring_marker("restoring", p, CHECKPOINT, reduce_motion),
         settled(p, Icon::Undo, RESTORED),

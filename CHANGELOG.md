@@ -229,6 +229,15 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: a prompt sent while the working tree matched a saved checkpoint gets a checkpoint
+  marker above it, with a Restore button that is off while the agent is working. During a
+  restore the marker shows a ring and "Restoring checkpoint N"; a restore to the start shows
+  that marker at the foot of the thread. Once the tree is back, the core's restore notice is a
+  quiet line in the thread instead of a banner. A new session opens on the empty-thread card
+  (the large mark at rest and the three marks worth knowing) instead of the logo and intro
+  text. The app no longer ships the full-size logo lanes, since nothing in it draws them.
+- `ch-core`: the session knows which checkpoint the working tree matches while nothing has
+  touched the tree since a save or a restore.
 - `ch-app`: the thread cuts each reply where the agent ran its tools and shows each run as a
   trace between the stretches of text. While the turn is on a trace, its header is the
   activity line; once the turn moves on, the trace folds to a row of cells that a click opens

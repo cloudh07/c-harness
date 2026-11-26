@@ -160,6 +160,14 @@ pub(super) fn settled_header(calls: &[ToolCall], last: bool) -> (State, String) 
     }
 }
 
+/// Where turn `index` of `turns` sits in a list of `kept` entries lined up with the last of the
+/// turns, if it has one.
+pub(super) fn lined_up(kept: usize, index: usize, turns: usize) -> Option<usize> {
+    turns
+        .checked_sub(index)
+        .and_then(|back| kept.checked_sub(back))
+}
+
 /// The traces of the turns on screen: the calls of each finished turn, and which traces the
 /// person opened or folded.
 #[derive(Debug, Default)]
@@ -185,9 +193,7 @@ impl Traces {
 
     /// The calls of turn `index` of `turns` finished turns.
     pub(super) fn past(&self, index: usize, turns: usize) -> &[ToolCall] {
-        turns
-            .checked_sub(index)
-            .and_then(|back| self.past.len().checked_sub(back))
+        lined_up(self.past.len(), index, turns)
             .and_then(|at| self.past.get(at))
             .map_or(&[], Vec::as_slice)
     }

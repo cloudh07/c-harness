@@ -312,8 +312,9 @@ pub fn checkpoint_marker(p: Palette, number: u32, restore: impl IntoElement) -> 
 }
 
 /// The marker's Restore button: small and ghost, so it stays quiet on a line that is read past.
-pub fn restore_button(p: Palette, id: impl Into<ElementId>) -> Button {
-    sized_button(p, id, RESTORE, Tone::Ghost, tokens::button::SMALL, true)
+/// It is off while the runner cannot restore, e.g. while the agent is running.
+pub fn restore_button(p: Palette, id: impl Into<ElementId>, enabled: bool) -> Button {
+    sized_button(p, id, RESTORE, Tone::Ghost, tokens::button::SMALL, enabled)
 }
 
 /// The marker while checkpoint `number` is being restored: the ring takes the notch's place and
