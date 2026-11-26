@@ -229,6 +229,17 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the approval card as the board draws it. Its title says in plain words what the
+  agent wants (`The agent wants to run a shell command`), a chip of cells shows the risk instead
+  of the shield, and a line says why when the call is risky, with the policy's reason when omp
+  gives one. A shell command sits in a selectable code box that scrolls past 160 px. Approve
+  once is the primary answer; at high risk Deny is, and the answer for the whole session is not
+  offered. A call the agent offers no way to approve says so and offers only Deny. A tool from
+  an MCP server shows its exact name as a chip. No answer takes keyboard focus by itself, so a
+  key meant for the prompt box never answers a request. `--gallery-page=approval` shows the
+  board's three cards, its proposal for a card that names where the call runs, and the lines an
+  answered card will leave in the thread; the withdrawn line carries the dashed chip until the
+  core reports withdrawals.
 - `ch-app`: a prompt sent while the working tree matched a saved checkpoint gets a checkpoint
   marker above it, with a Restore button that is off while the agent is working. During a
   restore the marker shows a ring and "Restoring checkpoint N"; a restore to the start shows

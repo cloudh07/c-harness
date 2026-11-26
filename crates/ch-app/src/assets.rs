@@ -96,7 +96,6 @@ icons! {
         PanelRight => "panel-right",
         Plug => "plug",
         ShieldAlert => "shield-alert",
-        ShieldCheck => "shield-check",
         Sparkles => "sparkles",
     }
 }

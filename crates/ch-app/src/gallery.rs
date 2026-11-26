@@ -28,9 +28,12 @@
 //! card a new session opens on, [`activity`]. With `--gallery-page=traces` it shows a turn's
 //! steps under their header, folded and open, with the tape of cells, [`traces`]. With
 //! `--gallery-page=reply` it shows the prompt bubble and the reply as it arrives, finishes, stops
-//! and fails, with its code blocks, [`reply`].
+//! and fails, with its code blocks, [`reply`]. With `--gallery-page=approval` it shows the
+//! approval card at low and high risk and when only Deny is offered, the board's proposal, and
+//! the lines a card leaves once answered, [`approval`].
 
 mod activity;
+mod approval;
 mod buttons;
 mod cells;
 mod colors;
@@ -66,7 +69,7 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity`, `traces` or `reply`.
+/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply` or `approval`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -96,6 +99,7 @@ enum Page {
     Activity,
     Traces,
     Reply,
+    Approval,
 }
 
 impl Page {
@@ -120,9 +124,10 @@ impl Page {
             "activity" => Ok(Page::Activity),
             "traces" => Ok(Page::Traces),
             "reply" => Ok(Page::Reply),
+            "approval" => Ok(Page::Approval),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts, colors, rows, lines, activity, traces and reply"
+                 states, parts, colors, rows, lines, activity, traces, reply and approval"
             )),
         }
     }
@@ -290,6 +295,9 @@ impl Render for Gallery {
                     .child(reply::column("light", LIGHT, reduce_motion))
                     .child(reply::column("dark", DARK, reduce_motion))
             }
+            (None, Page::Approval) => window
+                .child(approval::column("light", LIGHT))
+                .child(approval::column("dark", DARK)),
         }
     }
 }
@@ -536,6 +544,10 @@ mod tests {
             Page::from_args(args(&["c-harness", FLAG, "--gallery-page=reply"])),
             Ok(Page::Reply)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=approval"])),
+            Ok(Page::Approval)
+        );
     }
 
     #[test]
@@ -544,8 +556,8 @@ mod tests {
         assert!(err.contains("\"button\""), "{err}");
         assert!(
             err.contains(
-                "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces and \
-                 reply"
+                "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces, \
+                 reply and approval"
             ),
             "{err}"
         );
