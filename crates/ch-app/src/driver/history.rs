@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use ch_core::{History, SessionState, Usage, UsageRow, history_request, read_page, session_file};
+use ch_core::{
+    History, SessionState, ToolCall, Usage, UsageRow, history_request, read_page, session_file,
+};
 use serde_json::Value;
 
 use super::{Driver, OmpState};
@@ -111,6 +113,16 @@ impl Driver {
             ""
         } else {
             self.session.reply()
+        }
+    }
+
+    /// The tool calls the last prompt's run made, gone with its reply once a restore reloaded the
+    /// thread and until the next prompt goes out.
+    pub fn run_tool_calls(&self) -> &[ToolCall] {
+        if self.rewind.reply_dropped {
+            &[]
+        } else {
+            self.session.run_tool_calls()
         }
     }
 

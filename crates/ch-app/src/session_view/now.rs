@@ -189,6 +189,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             status,
+            reply_at: 0,
         };
         let calls = [
             call("t1", "read", ToolStatus::Running),

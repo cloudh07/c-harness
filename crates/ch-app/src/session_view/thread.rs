@@ -3,15 +3,15 @@
 
 use ch_core::SessionState;
 use ch_ui::ring::MD;
-use ch_ui::thread::column as thread_column;
 use ch_ui::{Palette, Status};
 use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div, px, rgb};
 
+use super::turn::{self, Turn};
 use super::{Live, OpenSettings, Phase, SessionView, list, now};
 use crate::assets::{Icon, icon};
 use crate::brand;
 use crate::panels;
-use crate::reply_rows::{End, prompt_bubble, reply_view};
+use crate::reply_rows::{End, prompt_bubble};
 use crate::ring::in_flight;
 use crate::view_model::EMPTY_RUN_NOTE;
 use crate::widgets::{Tone, banner, button, card, muted};
@@ -136,10 +136,19 @@ impl SessionView {
             .gap_4()
             .children((live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))))
             .children(live.turns.iter().enumerate().map(|(i, (prompt, reply))| {
-                let end = (!reply.is_empty()).then_some(End::Complete { held: false });
-                turn(p, &format!("turn-{i}"), prompt, reply, end, reduce_motion)
+                let id = format!("turn-{i}");
+                let past = Turn {
+                    id: &id,
+                    prompt,
+                    reply,
+                    calls: live.traces.past(i, live.turns.len()),
+                    end: (!reply.is_empty()).then_some(End::Complete { held: false }),
+                    approval: None,
+                    current: false,
+                };
+                turn::turn(cx, p, &live.traces, past, reduce_motion)
             }))
-            .children(current_turn(p, live, reduce_motion))
+            .children(current_turn(cx, p, live, reduce_motion))
             .children(
                 (session.run_was_empty() && session.checkpoints_on())
                     .then(|| muted(p, EMPTY_RUN_NOTE)),
@@ -156,7 +165,6 @@ impl SessionView {
                      stays in its worktree. Start a new session to keep going.",
                 )
             }))
-            .children(panels::tool_calls(p, session.tool_calls()))
             .children(ask_review.then(|| self.review_prompt(cx)))
             .children(panels::evidence(p, session.evidence()))
             .children(panels::diff(p, session.last_diff()))
@@ -191,28 +199,36 @@ impl SessionView {
     }
 }
 
-/// The turn in progress. A resumed session has none until the first prompt: only a line while
-/// the earlier conversation loads, or the activity line while the agent is still on a turn it
-/// began before the resume.
-fn current_turn(p: Palette, live: &Live, reduce_motion: bool) -> Option<Div> {
-    let id = "turn-now";
+/// The turn in progress, or the one that just ended. A resumed session has none until the first
+/// prompt: only a line while the earlier conversation loads, or the activity line while the
+/// agent is still on a turn it began before the resume.
+fn current_turn(
+    cx: &Context<SessionView>,
+    p: Palette,
+    live: &Live,
+    reduce_motion: bool,
+) -> Option<Div> {
     let reply = live.driver.reply();
-    if live.prompt.is_empty() && reply.is_empty() {
+    let calls = live.driver.run_tool_calls();
+    let end = now::end(live);
+    if live.prompt.is_empty() && reply.is_empty() && calls.is_empty() {
         if live.driver.loading_history() && !live.driver.closed() {
             return Some(working(p, "Loading the earlier conversation."));
         }
-        return now::end(live)
-            .filter(|end| matches!(end, End::Going(_)))
-            .map(|end| turn(p, id, "", "", Some(end), reduce_motion));
+        if !matches!(end, Some(End::Going(_))) {
+            return None;
+        }
     }
-    Some(turn(
-        p,
-        id,
-        &live.prompt,
+    let current = Turn {
+        id: "turn-now",
+        prompt: &live.prompt,
         reply,
-        now::end(live),
-        reduce_motion,
-    ))
+        calls,
+        end,
+        approval: live.driver.session().pending_approvals().first(),
+        current: true,
+    };
+    Some(turn::turn(cx, p, &live.traces, current, reduce_motion))
 }
 
 fn hidden_note(hidden: usize) -> String {
@@ -221,30 +237,6 @@ fn hidden_note(hidden: usize) -> String {
     } else {
         format!("{hidden} earlier turns are not shown.")
     }
-}
-
-/// One prompt and its reply, ended the way `end` says; `None` when it settled with no text. A
-/// turn read back from omp may have no prompt, e.g. after compaction.
-fn turn(
-    p: Palette,
-    id: &str,
-    prompt: &str,
-    reply: &str,
-    end: Option<End>,
-    reduce_motion: bool,
-) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(thread_column::GAP))
-        .children(
-            (!prompt.is_empty())
-                .then(|| prompt_bubble(format!("{id}/prompt"), p, prompt.to_owned())),
-        )
-        .child(match end {
-            Some(end) => reply_view(format!("{id}/reply"), p, reply, end, reduce_motion),
-            None => muted(p, "No reply."),
-        })
 }
 
 fn working(p: Palette, text: &'static str) -> Div {

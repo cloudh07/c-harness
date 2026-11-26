@@ -173,10 +173,12 @@ pub enum Step {
     Done,
     Failed,
     Running,
+    /// Waiting for the person to answer an approval.
+    Waiting,
 }
 
-/// A folded trace's steps lying down in its header: one muted cell per step, a failed step red
-/// and the running one blinking.
+/// A folded trace's steps lying down in its header: one muted cell per step, a failed step red,
+/// the running one blinking and one waiting on the person amber.
 #[must_use]
 pub fn strip(steps: &[Step]) -> Row {
     Row {
@@ -187,6 +189,7 @@ pub fn strip(steps: &[Step]) -> Row {
                 Step::Done => Cell::On,
                 Step::Failed => Cell::Danger,
                 Step::Running => Cell::Live,
+                Step::Waiting => Cell::Signal,
             })
             .collect(),
     }
@@ -273,6 +276,10 @@ mod tests {
         let failed = strip(&[Step::Done, Step::Done, Step::Failed]);
         assert_eq!(failed.cells, [Cell::On, Cell::On, Cell::Danger]);
         assert!(!failed.moves());
+
+        let waiting = strip(&[Step::Done, Step::Waiting]);
+        assert_eq!(waiting.cells, [Cell::On, Cell::Signal]);
+        assert!(!waiting.moves(), "a step waiting on the person holds still");
 
         assert_eq!(lit(&strip(&[Step::Done; 6])), 6);
     }

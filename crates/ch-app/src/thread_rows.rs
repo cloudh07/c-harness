@@ -129,10 +129,15 @@ pub fn activity(
         .min_h(px(line::HEIGHT))
         .child(row_mark(id, p, state, reduce_motion))
         .child(div().min_w_0().child(words.into()))
-        .children(elapsed.map(|elapsed| match elapsed {
-            Elapsed::Fixed(time) => out_text(p, time).into_any_element(),
-            Elapsed::Since(key) => Clock { key, palette: p }.into_any_element(),
-        }))
+        .children(elapsed.map(|elapsed| elapsed_out(p, elapsed)))
+}
+
+/// The faint time at the end of a row, written out or counting.
+pub(crate) fn elapsed_out(p: Palette, elapsed: Elapsed) -> Div {
+    match elapsed {
+        Elapsed::Fixed(time) => out_text(p, time),
+        Elapsed::Since(key) => div().flex_none().child(Clock { key, palette: p }),
+    }
 }
 
 /// The time since `key` was first drawn, as the sidebar writes a time.

@@ -16,13 +16,14 @@ use ch_ui::thread::{line, thought};
 use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Div, ElementId, InteractiveElement, ParentElement, SharedString, Styled, Svg, div, px, rgb,
+    App, ClickEvent, Div, ElementId, InteractiveElement, ParentElement, SharedString, Styled, Svg,
+    Window, div, px, rgb,
 };
 
 use crate::assets::{Icon, icon};
 use crate::cells::{cells, mark};
 use crate::session_row::{Held, focus_inset};
-use crate::thread_rows::{Out, ending, out_text, row_line, typed, what};
+use crate::thread_rows::{Elapsed, Out, elapsed_out, ending, row_line, typed, what};
 
 /// The group a header's words and chevron take the hover tone from.
 const TRACE_GROUP: &str = "ch-trace";
@@ -36,14 +37,18 @@ pub enum Fold {
     Open,
 }
 
+/// What a click on a header does: opens or folds its trace.
+type Toggle = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
 /// A trace's header: the turn's mark, what it is doing or did, and how long it took.
 pub struct TraceHeader {
     state: State,
     words: SharedString,
     fold: Fold,
     now: bool,
-    out: Option<SharedString>,
+    out: Option<Elapsed>,
     held: Option<Held>,
+    toggle: Option<Toggle>,
 }
 
 impl TraceHeader {
@@ -55,6 +60,7 @@ impl TraceHeader {
             now: false,
             out: None,
             held: None,
+            toggle: None,
         }
     }
 
@@ -65,8 +71,22 @@ impl TraceHeader {
     }
 
     /// The time at the header's right edge, in figures of equal width.
-    pub fn out(mut self, out: impl Into<SharedString>) -> Self {
-        self.out = Some(out.into());
+    pub fn out(self, out: impl Into<SharedString>) -> Self {
+        self.elapsed(Elapsed::Fixed(out.into()))
+    }
+
+    /// The time at the header's right edge, written out or counting.
+    pub fn elapsed(mut self, elapsed: Elapsed) -> Self {
+        self.out = Some(elapsed);
+        self
+    }
+
+    /// What a click, Enter or Space on the header does.
+    pub fn on_toggle(
+        mut self,
+        toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.toggle = Some(Box::new(toggle));
         self
     }
 
@@ -246,11 +266,12 @@ fn header_row(id: ElementId, p: Palette, header: TraceHeader, reduce_motion: boo
     let label = header_label(&header.words, open);
     header_button(id, p, header.held)
         .accessibility_label(label)
+        .when_some(header.toggle, |row, toggle| row.on_click(toggle))
         .child(lead)
         .child(words)
         .children(strip)
         .child(glyph)
-        .children(header.out.map(|out| out_text(p, out).ml_auto()))
+        .children(header.out.map(|out| elapsed_out(p, out).ml_auto()))
 }
 
 /// The header's own box: a 28 px row that takes the hover fill under the pointer and the

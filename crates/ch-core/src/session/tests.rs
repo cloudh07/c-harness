@@ -75,6 +75,8 @@ fn follows_the_fixture_session_line_by_line() {
             id: "call_1".into(),
             name: "bash".into(),
             status: ToolStatus::Succeeded,
+            // The call started after the first message's text and before the second's.
+            reply_at: "I'll run the tests first.".len(),
         }]
     );
     assert_eq!(session.pending_approvals(), []);
@@ -364,6 +366,24 @@ fn a_tool_call_without_a_clear_success_counts_as_failed() {
         statuses,
         [ToolStatus::Failed, ToolStatus::Failed, ToolStatus::Running]
     );
+}
+
+#[test]
+fn a_tool_call_notes_how_much_of_the_reply_came_before_it() {
+    let mut session = running();
+    for line in [
+        r#"{"type":"tool_execution_start","toolCallId":"c1","toolName":"read"}"#,
+        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Read it."}}"#,
+        r#"{"type":"tool_execution_start","toolCallId":"c2","toolName":"bash"}"#,
+        r#"{"type":"tool_execution_end","toolCallId":"c2","toolName":"bash","isError":false}"#,
+        r#"{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":" Ran."}}"#,
+        // An end whose start never arrived counts from where the reply stood at the end.
+        r#"{"type":"tool_execution_end","toolCallId":"c3","toolName":"edit","isError":false}"#,
+    ] {
+        feed(&mut session, line);
+    }
+    let at: Vec<_> = session.tool_calls().iter().map(|c| c.reply_at).collect();
+    assert_eq!(at, [0, "Read it.".len(), "Read it. Ran.".len()]);
 }
 
 #[test]

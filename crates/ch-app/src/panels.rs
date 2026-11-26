@@ -1,13 +1,10 @@
 //! Read-only parts of the session screen. Each returns `None` when it has nothing to show.
 
-use ch_core::{Diff, Failure, FailureKind, Landing, Notice, ToolCall, ToolStatus, TurnDiff};
+use ch_core::{Diff, Failure, FailureKind, Landing, Notice, TurnDiff};
 use ch_protocol::runner::Evidence;
-use ch_ui::ring::SM;
-use ch_ui::{Palette, Status, ToolGroup};
-use gpui_kit::{App, ClickEvent, Div, FontWeight, ParentElement, Styled, Window, div, px, rgb};
+use ch_ui::{Palette, Status};
+use gpui_kit::{App, ClickEvent, Div, FontWeight, ParentElement, Styled, Window, div, rgb};
 
-use crate::assets::{icon, tool_icon};
-use crate::ring::ring;
 use crate::view_model::{
     check_outcome, check_passed, failure_text, first_chars, last_chars, pr_link_allowed,
     turn_diff_title,
@@ -16,10 +13,8 @@ use crate::widgets::{MONO, Tone, banner, button, card, mono_block, muted};
 
 /// Enough to read a diff or a long check log in the app; the full text stays in the worktree.
 pub const SHOWN_CHARS: usize = 20_000;
-const SHOWN_TOOL_CALLS: usize = 30;
 const SHOWN_LOG_LINES: usize = 50;
 const SHORT_COMMIT: usize = 12;
-const TOOL_ICON: f32 = 14.0;
 
 fn title(text: impl Into<gpui_kit::SharedString>) -> Div {
     div()
@@ -68,55 +63,6 @@ pub fn notices(p: Palette, notices: &[Notice]) -> Option<Div> {
                 .iter()
                 .map(|n| banner(p, p.accent, n.kind.clone(), n.message.clone())),
         ),
-    )
-}
-
-pub fn tool_calls(p: Palette, calls: &[ToolCall]) -> Option<Div> {
-    if calls.is_empty() {
-        return None;
-    }
-    let skipped = calls.len().saturating_sub(SHOWN_TOOL_CALLS);
-    let rows = calls[skipped..].iter().enumerate().map(|(row, call)| {
-        let group = ToolGroup::of(&call.name);
-        let running = matches!(call.status, ToolStatus::Running);
-        let (label, label_color) = match call.status {
-            // The ring takes this color too. A running call stays neutral, a failure gets the hue.
-            ToolStatus::Running => ("running", p.text_muted),
-            ToolStatus::Succeeded => ("done", p.text_muted),
-            ToolStatus::Failed => ("failed", p.status(Status::Error)),
-        };
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_sm()
-            .child(icon(tool_icon(group), px(TOOL_ICON), p.tool(group)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(MONO)
-                    .child(call.name.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .text_xs()
-                    .text_color(rgb(label_color))
-                    .children(running.then(|| ring(("tool-ring", row), SM, label_color)))
-                    .child(label),
-            )
-    });
-    Some(
-        card(p)
-            .child(title(format!("Tool calls ({})", calls.len())))
-            .children(
-                (skipped > 0).then(|| muted(p, format!("{skipped} earlier calls not shown."))),
-            )
-            .children(rows),
     )
 }
 

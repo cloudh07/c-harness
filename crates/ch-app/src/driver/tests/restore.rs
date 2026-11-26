@@ -836,6 +836,48 @@ fn the_next_prompt_shows_its_reply_again() {
     assert_eq!(rig.driver.reply(), "Done.");
 }
 
+/// Another run that reads a file, saved as checkpoint `turn`.
+fn run_with_a_read(rig: &mut Rig, omp: &mut FakeOmp, turn: u32) {
+    let before = saves(rig).len();
+    assert!(rig.driver.prompt(&format!("prompt {turn}")));
+    let call = format!("read-{turn}");
+    rig.say(&json!({"type":"tool_execution_start","toolCallId":call,"toolName":"read"}));
+    rig.say(
+        &json!({"type":"tool_execution_end","toolCallId":call,"toolName":"read",
+        "isError":false}),
+    );
+    end_run(rig);
+    omp.ran(turn);
+    let request = wait_sent(rig, "ch_checkpoint", before + 1).remove(before);
+    answer_save(rig, &request, turn);
+    omp.settle(rig);
+}
+
+fn call_ids(rig: &Rig) -> Vec<&str> {
+    rig.driver
+        .run_tool_calls()
+        .iter()
+        .map(|call| call.id.as_str())
+        .collect()
+}
+
+#[test]
+fn the_tool_calls_of_a_dropped_reply_go_with_it() {
+    let mut rig = Rig::new();
+    let mut omp = saved_run_on(&mut rig, FakeOmp::new());
+    run_with_a_read(&mut rig, &mut omp, 2);
+    assert_eq!(call_ids(&rig), ["read-2"]);
+
+    restore_both(&mut rig, &mut omp, 1, 3);
+    rig.driver
+        .take_history()
+        .expect("the thread was read again");
+    assert_eq!(call_ids(&rig), Vec::<&str>::new());
+
+    run_with_a_read(&mut rig, &mut omp, 4);
+    assert_eq!(call_ids(&rig), ["read-4"]);
+}
+
 #[test]
 fn a_prompt_waits_for_the_reload_after_a_restore() {
     let mut rig = Rig::new();

@@ -90,6 +90,26 @@ pub fn prompt_bubble(id: impl Into<ElementId>, p: Palette, text: impl Into<Share
         .child(SelectableText::new(id, text.into()))
 }
 
+/// What sits right above the line under a reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Above {
+    /// Nothing arrived: the line stands alone.
+    Nothing,
+    /// Lines of text: prose, or a trace's rows.
+    Text,
+    /// A box: a code block.
+    Box,
+}
+
+/// What a reply whose last block is `last` ends on.
+fn above(last: Option<&Block>) -> Above {
+    match last {
+        None => Above::Nothing,
+        Some(Block::Prose(_)) => Above::Text,
+        Some(Block::Code(_)) => Above::Box,
+    }
+}
+
 /// The agent's reply, cut into its blocks, then the line that says how it ended. A reply longer
 /// than the thread draws shows its last blocks under a note that says so.
 pub fn reply_view(
@@ -100,42 +120,68 @@ pub fn reply_view(
     reduce_motion: bool,
 ) -> Div {
     let id = id.into();
+    let (body, last) = reply_body(&id, p, text, matches!(end, End::Going(_)));
+    reply_column()
+        .child(body)
+        .child(reply_end(&id, p, text, end, last, reduce_motion))
+}
+
+/// The column a reply's pieces and its last line stack in. Copy under a finished reply takes
+/// its hover from the whole column.
+pub(crate) fn reply_column() -> Div {
+    div().group(REPLY_GROUP).flex().flex_col()
+}
+
+/// One stretch of a reply cut into its blocks, and what it ends on. `going` leaves a code block
+/// without its closing fence open, for a stretch still arriving. A stretch longer than the
+/// thread draws shows its last blocks under a note that says so.
+pub(crate) fn reply_body(id: &ElementId, p: Palette, text: &str, going: bool) -> (Div, Above) {
     let Tail {
         first,
         blocks: cut,
         clipped,
-    } = tail(blocks(text, matches!(end, End::Going(_))), SHOWN_CHARS);
-    let gap = end_gap(cut.last(), &end);
+    } = tail(blocks(text, going), SHOWN_CHARS);
+    let last = above(cut.last());
     let body = (first..).zip(cut).fold(
         div().flex().flex_col().gap(px(reply::BLOCK_GAP)),
         |body, (i, block)| {
-            let block_id = part(&id, format!("block {i}"));
+            let block_id = part(id, format!("block {i}"));
             body.child(match block {
                 Block::Prose(text) => prose(block_id, p, text),
                 Block::Code(code) => code_view(&block_id, p, code),
             })
         },
     );
-    div()
-        .group(REPLY_GROUP)
+    let column = div()
         .flex()
         .flex_col()
         .children(clipped.then(|| row_line(p).min_h(px(line::HEIGHT)).child(CLIPPED)))
-        .child(body)
-        .child(ending(&id, p, text, end, reduce_motion).mt(px(gap)))
+        .child(body);
+    (column, last)
 }
 
-/// The space between a reply's last block and the line under it. A code block and the failure
+/// The line under a reply that says how it ended, spaced from what sits above it. `text` is
+/// the whole reply, for Copy.
+pub(crate) fn reply_end(
+    id: &ElementId,
+    p: Palette,
+    text: &str,
+    end: End,
+    above: Above,
+    reduce_motion: bool,
+) -> Div {
+    let gap = end_gap(above, &end);
+    ending(id, p, text, end, reduce_motion).mt(px(gap))
+}
+
+/// The space between what a reply ends on and the line under it. A code block and the failure
 /// callout are boxes and keep the block gap; a finished reply's Copy sits close under its text;
 /// the activity and Stopped lines follow the text with none, their own height spacing them.
-fn end_gap(last: Option<&Block>, end: &End) -> f32 {
-    let Some(last) = last else {
-        return 0.0;
-    };
-    match (last, end) {
-        (_, End::Failed) | (Block::Code(_), _) => reply::BLOCK_GAP,
-        (Block::Prose(_), End::Complete { .. }) => reply::FOOT_TOP,
-        (Block::Prose(_), End::Going(_) | End::Stopped) => 0.0,
+fn end_gap(above: Above, end: &End) -> f32 {
+    match (above, end) {
+        (Above::Nothing, _) | (Above::Text, End::Going(_) | End::Stopped) => 0.0,
+        (_, End::Failed) | (Above::Box, _) => reply::BLOCK_GAP,
+        (Above::Text, End::Complete { .. }) => reply::FOOT_TOP,
     }
 }
 
@@ -319,19 +365,20 @@ mod tests {
 
     #[test]
     fn the_line_under_a_reply_sits_where_the_board_puts_it() {
-        let prose = prose_block();
-        let code = code_block_of(true);
+        let prose = above(Some(&prose_block()));
+        let code = above(Some(&code_block_of(true)));
         // Writing straight under the text, and under a code block one block gap down.
-        assert!(end_gap(Some(&prose), &writing()).abs() < f32::EPSILON);
-        assert!((end_gap(Some(&code), &writing()) - reply::BLOCK_GAP).abs() < f32::EPSILON);
+        assert!(end_gap(prose, &writing()).abs() < f32::EPSILON);
+        assert!((end_gap(code, &writing()) - reply::BLOCK_GAP).abs() < f32::EPSILON);
         // A finished reply's Copy close under its text.
         let complete = End::Complete { held: true };
-        assert!((end_gap(Some(&prose), &complete) - reply::FOOT_TOP).abs() < f32::EPSILON);
+        assert!((end_gap(prose, &complete) - reply::FOOT_TOP).abs() < f32::EPSILON);
         // Stopped straight under the partial text; the failure callout one block gap down.
-        assert!(end_gap(Some(&prose), &End::Stopped).abs() < f32::EPSILON);
-        assert!((end_gap(Some(&prose), &End::Failed) - reply::BLOCK_GAP).abs() < f32::EPSILON);
+        assert!(end_gap(prose, &End::Stopped).abs() < f32::EPSILON);
+        assert!((end_gap(prose, &End::Failed) - reply::BLOCK_GAP).abs() < f32::EPSILON);
         // Nothing arrived: the line stands alone.
-        assert!(end_gap(None, &End::Failed).abs() < f32::EPSILON);
+        assert_eq!(above(None), Above::Nothing);
+        assert!(end_gap(Above::Nothing, &End::Failed).abs() < f32::EPSILON);
     }
 
     #[test]

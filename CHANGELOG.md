@@ -229,6 +229,11 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the thread cuts each reply where the agent ran its tools and shows each run as a
+  trace between the stretches of text. While the turn is on a trace, its header is the
+  activity line; once the turn moves on, the trace folds to a row of cells that a click opens
+  again. A tool waiting for your approval lights a step in the trace. The tool-calls card under
+  the thread is gone. Turns read back from omp after a resume or a restore have no traces yet.
 - `ch-app`: one loading ring for every wait (buttons, the setup check, the sidebar, the
   header, review and the tool rows): a faint circle with one turning arc in the color of the text beside it. Rings
   on screen together turn together, and with reduced motion the ring holds still. A developer

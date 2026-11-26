@@ -72,6 +72,10 @@ pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub status: ToolStatus,
+    /// How much of the reply, in bytes, had arrived when omp started the call, so a thread can
+    /// put the call between the text before it and the text after. A retry can cut the reply
+    /// back below this.
+    pub reply_at: usize,
 }
 
 /// What went wrong and where.
@@ -571,6 +575,7 @@ impl Session {
                 id: id.to_owned(),
                 name: frame["toolName"].as_str().unwrap_or_default().to_owned(),
                 status: ToolStatus::Running,
+                reply_at: self.reply.len(),
             });
         }
     }
@@ -590,6 +595,7 @@ impl Session {
                 id: id.to_owned(),
                 name: frame["toolName"].as_str().unwrap_or_default().to_owned(),
                 status,
+                reply_at: self.reply.len(),
             }),
         }
     }

@@ -11,6 +11,8 @@ mod now;
 mod resume;
 mod review;
 mod thread;
+mod trace;
+mod turn;
 mod waiting;
 
 use std::path::PathBuf;
@@ -87,6 +89,8 @@ struct Live {
     waiting: bool,
     /// The person stopped the turn on screen; cleared when the next prompt goes out.
     stopped: bool,
+    /// The tool calls of the turns this run finished, and which traces the person folded.
+    traces: trace::Traces,
     finished: finished::Run,
 }
 
@@ -448,6 +452,7 @@ impl SessionView {
             noted_file: None,
             waiting: false,
             stopped: false,
+            traces: trace::Traces::default(),
             finished: finished::Run::default(),
         }))
     }
@@ -471,13 +476,17 @@ impl SessionView {
         }
         let accepted = if let Phase::Live(live) = &mut self.phase {
             let previous = live.driver.reply().to_string();
+            let calls = live.driver.run_tool_calls().to_vec();
             let sent = live.driver.prompt(&text);
             if sent {
                 if live.first_prompt.is_empty() {
                     live.first_prompt.clone_from(&text);
                 }
                 let earlier = std::mem::replace(&mut live.prompt, text);
-                live.turns.extend(finished_turn(earlier, previous));
+                if let Some(turn) = finished_turn(earlier, previous) {
+                    live.turns.push(turn);
+                    live.traces.finish_turn(calls);
+                }
                 live.stopped = false;
             }
             sent
