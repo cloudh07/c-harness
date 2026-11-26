@@ -20,6 +20,8 @@ const BLINK_LOW: f32 = 0.25;
 
 /// The context meter has one cell per tenth.
 pub const METER_CELLS: u8 = 10;
+/// A risk chip and the composer's mode have three cells.
+pub const STEP_CELLS: u8 = 3;
 /// From this share of the context the meter turns amber and says so.
 pub const METER_NEARLY_FULL: u8 = 80;
 
@@ -99,23 +101,34 @@ impl Row {
     }
 }
 
+/// `count` cells in `tone`, the first `lit` of them lit.
+fn lit_first(tone: Tone, count: u8, lit: u8) -> Row {
+    Row {
+        tone,
+        cells: (0..count)
+            .map(|index| if index < lit { Cell::On } else { Cell::Off })
+            .collect(),
+    }
+}
+
 /// The share of the context in use, `percent`, as ten cells: one per tenth, to the nearest
 /// tenth. From [`METER_NEARLY_FULL`] the cells turn amber.
 #[must_use]
 pub fn meter(percent: u8) -> Row {
     let percent = percent.min(100);
-    let lit = usize::from((percent + 5) / 10);
     let tone = if percent >= METER_NEARLY_FULL {
         Tone::Signal
     } else {
         Tone::Ink
     };
-    Row {
-        tone,
-        cells: (0..usize::from(METER_CELLS))
-            .map(|index| if index < lit { Cell::On } else { Cell::Off })
-            .collect(),
-    }
+    lit_first(tone, METER_CELLS, (percent + 5) / 10)
+}
+
+/// The composer's approval mode: three muted cells, one lit per step of what the agent may do
+/// before it asks. Asking before every call lights none; asking before edits lights one.
+#[must_use]
+pub fn mode(lit: u8) -> Row {
+    lit_first(Tone::Muted, STEP_CELLS, lit.min(STEP_CELLS))
 }
 
 /// The words beside the meter. From [`METER_NEARLY_FULL`] they say so, since amber alone would
@@ -149,12 +162,7 @@ impl Risk {
             Risk::Medium => (Tone::Signal, 2),
             Risk::High => (Tone::Danger, 3),
         };
-        Row {
-            tone,
-            cells: (0..3)
-                .map(|index| if index < lit { Cell::On } else { Cell::Off })
-                .collect(),
-        }
+        lit_first(tone, STEP_CELLS, lit)
     }
 
     #[must_use]
@@ -264,6 +272,26 @@ mod tests {
         for risk in Risk::ALL {
             assert_eq!(risk.row().cells.len(), 3, "{risk:?}");
         }
+    }
+
+    #[test]
+    fn the_mode_lights_up_to_three_muted_cells_from_the_left() {
+        for (asked, want) in [(0, 0), (1, 1), (3, 3), (9, 3)] {
+            let row = mode(asked);
+            assert_eq!(row.tone, Tone::Muted, "{asked}");
+            assert_eq!(row.cells.len(), 3, "{asked}");
+            assert_eq!(lit(&row), want, "{asked}");
+            assert!(
+                row.cells[..want].iter().all(|&cell| cell == Cell::On),
+                "{asked}: lit cells come first"
+            );
+            assert!(!row.moves(), "{asked}: the mode holds still");
+        }
+        assert_eq!(
+            mode(1),
+            Risk::Low.row(),
+            "the board draws it as a low risk row"
+        );
     }
 
     #[test]

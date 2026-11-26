@@ -26,11 +26,13 @@ use ch_ui::{Palette, Status};
 use ch_vault::{SecretName, Vault};
 use gpui_kit::base::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, ClickEvent, Context, Div, Entity, EventEmitter, IntoElement,
-    ParentElement, Render, Styled, Subscription, Task, Window, div, px,
+    AnyWindowHandle, AppContext, ClickEvent, Context, Div, Entity, EventEmitter,
+    InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription, Task, Window,
+    div, px,
 };
 
 use crate::assets::Icon;
+use crate::composer_card;
 use crate::driver::{self, Driver};
 use crate::launch::{self, Launched, Resumed, Runner};
 use crate::ledger::Ledger;
@@ -46,6 +48,8 @@ const TICK: Duration = Duration::from_millis(50);
 /// The sidebar key of a session that failed to launch before it had an id.
 const UNNAMED_ROW: &str = "launch-failed";
 const CONTENT_WIDTH: f32 = 760.0;
+/// The key context the session's own keys, such as Esc to stop a run, are bound in.
+pub const KEY_CONTEXT: &str = "SessionView";
 
 /// Asks the shell to show the settings screen.
 pub struct OpenSettings;
@@ -149,7 +153,7 @@ fn header_status(state: SessionState, failure: Option<FailureKind>) -> (Status, 
     (status_for(state), state_label(state))
 }
 
-fn is_working(state: SessionState) -> bool {
+pub(crate) fn is_working(state: SessionState) -> bool {
     matches!(
         state,
         SessionState::Starting | SessionState::Running | SessionState::NeedsYou
@@ -177,7 +181,7 @@ impl SessionView {
     ) -> Self {
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Describe the change you want")
+                .placeholder(composer_card::DESCRIBE)
                 .auto_grow(2, 8)
                 .submit_on_enter(true)
         });
@@ -480,8 +484,11 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let InputEvent::PressEnter { shift: false, .. } = event {
-            self.submit(window, cx);
+        match event {
+            InputEvent::PressEnter { shift: false, .. } => self.submit(window, cx),
+            // The send button, the tray and the frame follow the draft and the focus.
+            InputEvent::Change | InputEvent::Focus | InputEvent::Blur => cx.notify(),
+            InputEvent::PressEnter { .. } => {}
         }
     }
 
@@ -719,7 +726,7 @@ fn write_transcript(session: &str, text: &str) -> Result<String, String> {
 }
 
 impl Render for SessionView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let panel = match &self.phase {
             Phase::Live(live) if self.review_open => Some(self.review_panel(live, cx)),
             _ => None,
@@ -744,9 +751,11 @@ impl Render for SessionView {
                     .pt_2()
                     .pb_4()
                     .children(self.message_banner(cx))
-                    .child(self.composer(cx)),
+                    .child(self.composer(window, cx)),
             );
         div()
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(Self::on_stop_run))
             .flex()
             .flex_1()
             .min_w_0()

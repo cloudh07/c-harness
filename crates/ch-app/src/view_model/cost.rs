@@ -60,10 +60,11 @@ pub fn cap_stopped(reached: CapReached) -> String {
     )
 }
 
-/// The composer's lasting note while the session is held at its cap.
+/// The composer's placeholder while the session is held at its cap. A placeholder ends
+/// without a period, as the board writes them.
 pub fn cap_hint(cents: u32) -> String {
     format!(
-        "At the {} cost cap: raise or clear it in Settings to send a prompt.",
+        "At the {} cost cap: raise or clear it in Settings to send a prompt",
         cap_text(cents)
     )
 }

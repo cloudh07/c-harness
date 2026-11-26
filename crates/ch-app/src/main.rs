@@ -6,6 +6,7 @@ mod assets;
 mod brand;
 mod button_look;
 mod cells;
+mod composer_card;
 mod copy;
 mod driver;
 mod first_run;
@@ -39,6 +40,7 @@ use gpui_kit::{
     WindowBounds, WindowOptions, application, div, px, rgb, size,
 };
 
+use crate::composer_card::StopRun;
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
@@ -54,6 +56,7 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new("secondary-n", NewSession, None),
             KeyBinding::new("secondary-,", ShowSettings, None),
+            KeyBinding::new("escape", StopRun, Some(session_view::KEY_CONTEXT)),
         ]);
         // The name notifications are shown under. On Windows the first notification of a run
         // also registers it for the current user, under HKCU\Software\Classes\AppUserModelId.

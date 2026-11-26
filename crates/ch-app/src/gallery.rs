@@ -30,13 +30,16 @@
 //! `--gallery-page=reply` it shows the prompt bubble and the reply as it arrives, finishes, stops
 //! and fails, with its code blocks, [`reply`]. With `--gallery-page=approval` it shows the
 //! approval card at low and high risk and when only Deny is offered, the board's proposal, and
-//! the lines a card leaves once answered, [`approval`].
+//! the lines a card leaves once answered, [`approval`]. With `--gallery-page=composer` it shows
+//! the prompt box empty, focused with a draft, during a run, while a request waits and once the
+//! session has landed, [`composer`].
 
 mod activity;
 mod approval;
 mod buttons;
 mod cells;
 mod colors;
+mod composer;
 mod lab;
 mod parts;
 mod reply;
@@ -69,7 +72,7 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply` or `approval`.
+/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval` or `composer`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -100,6 +103,7 @@ enum Page {
     Traces,
     Reply,
     Approval,
+    Composer,
 }
 
 impl Page {
@@ -125,9 +129,11 @@ impl Page {
             "traces" => Ok(Page::Traces),
             "reply" => Ok(Page::Reply),
             "approval" => Ok(Page::Approval),
+            "composer" => Ok(Page::Composer),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts, colors, rows, lines, activity, traces, reply and approval"
+                 states, parts, colors, rows, lines, activity, traces, reply, approval and \
+                 composer"
             )),
         }
     }
@@ -298,6 +304,9 @@ impl Render for Gallery {
             (None, Page::Approval) => window
                 .child(approval::column("light", LIGHT))
                 .child(approval::column("dark", DARK)),
+            (None, Page::Composer) => window
+                .child(composer::column("light", LIGHT))
+                .child(composer::column("dark", DARK)),
         }
     }
 }
@@ -548,6 +557,10 @@ mod tests {
             Page::from_args(args(&["--gallery-page=approval"])),
             Ok(Page::Approval)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=composer"])),
+            Ok(Page::Composer)
+        );
     }
 
     #[test]
@@ -557,7 +570,7 @@ mod tests {
         assert!(
             err.contains(
                 "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces, \
-                 reply and approval"
+                 reply, approval and composer"
             ),
             "{err}"
         );

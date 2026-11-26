@@ -4,7 +4,7 @@ use ch_ui::tokens::{self, ControlSize};
 use ch_ui::{Palette, Shadow, Status};
 use gpui_kit::base::{Button, ColorTokens, Theme, ThemeAppearance};
 use gpui_kit::{
-    AnyView, App, AppContext, BoxShadow, Context, Div, ElementId, FontWeight, Hsla,
+    AnyElement, AnyView, App, AppContext, BoxShadow, Context, Div, ElementId, FontWeight, Hsla,
     InteractiveElement, IntoElement, ParentElement, Render, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Svg, Window, div, point, px, rgb, transparent_black,
 };
@@ -258,6 +258,22 @@ pub fn icon_text_button(
         .child(button_icon(p, glyph, LABEL_ICON, tone))
         .child(label(text));
     paint(p, base, tone, enabled)
+}
+
+/// A small ghost button that opens a choice: `lead` if there is one, the words, and a chevron,
+/// as the composer's mode and model are drawn.
+pub fn menu_button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    lead: Option<AnyElement>,
+    text: impl Into<SharedString>,
+    enabled: bool,
+) -> Button {
+    let base = frame(id, tokens::button::SMALL, enabled)
+        .children(lead)
+        .child(label(text))
+        .child(button_icon(p, Icon::ChevronDown, LABEL_ICON, Tone::Ghost));
+    paint(p, base, Tone::Ghost, enabled)
 }
 
 /// What a text button says: its words, with an icon before them or not.

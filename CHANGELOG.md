@@ -229,6 +229,18 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the prompt box as the board draws it. One card holds the field, three suggested
+  first prompts while a new session has nothing typed, and a bar with the approval mode as cells
+  and words (`Ask before edits`), the model, and Send. A tray under the card names the repository
+  and branch and the keys that work now. The placeholder says what the box takes: `Describe the
+  task`, `The agent is working. Stop it to send something new` during a run, when Stop takes
+  Send's place and Esc stops the run, `Answer the request above` while a request waits, and
+  `This session has landed. Start a new one to continue`, when the card dims. The model cannot
+  be changed during a run; mode and model open Settings, since they apply to new sessions. With
+  focus the card shows a stronger border and a deeper shadow instead of a ring. When something
+  holds a prompt back and a draft is typed, the tray says why. `--gallery-page=composer` shows
+  the board's five states in both themes, with the board's own suggestions and a file attached to
+  the draft; attaching a file waits for the core.
 - `ch-app`: approvals live in the thread. A card the agent waits on sits at the end of the turn,
   after the trace whose step waits on it, for as long as the runner can take an answer; the dock
   above the prompt box is gone, and the hint under the prompt points to the thread. Once a card
