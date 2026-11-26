@@ -788,6 +788,7 @@ dependencies = [
  "ch-runtime",
  "ch-ui",
  "ch-vault",
+ "chrono",
  "dirs",
  "embed-resource",
  "gpui-kit",

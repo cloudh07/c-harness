@@ -121,7 +121,8 @@ impl SessionView {
                     reply,
                     calls: live.traces.past(i, turns),
                     end: (!reply.is_empty()).then_some(End::Complete { held: false }),
-                    approval: None,
+                    approvals: &[],
+                    settled: live.answers.past(i, turns),
                     current: false,
                     marker: marker_of(live, live.marks.past(i, turns)),
                 };
@@ -185,7 +186,9 @@ impl SessionView {
 
 /// The turn in progress, or the one that just ended. A resumed session has none until the first
 /// prompt: only a line while the earlier conversation loads, or the activity line while the
-/// agent is still on a turn it began before the resume.
+/// agent is still on a turn it began before the resume. Approvals the agent waits on are cards
+/// in this turn for as long as the runner is there to take an answer, whatever the session's
+/// state reads, so a card is never left with no way to answer it.
 fn current_turn(
     cx: &Context<SessionView>,
     p: Palette,
@@ -195,11 +198,17 @@ fn current_turn(
     let reply = live.driver.reply();
     let calls = live.driver.run_tool_calls();
     let end = now::end(live);
-    if live.prompt.is_empty() && reply.is_empty() && calls.is_empty() {
+    let approvals = if live.driver.closed() {
+        &[][..]
+    } else {
+        live.driver.session().pending_approvals()
+    };
+    let settled = live.answers.now();
+    if live.prompt.is_empty() && reply.is_empty() && calls.is_empty() && approvals.is_empty() {
         if live.driver.loading_history() && !live.driver.closed() {
             return Some(working(p, "Loading the earlier conversation."));
         }
-        if !matches!(end, Some(End::Going(_))) {
+        if !matches!(end, Some(End::Going(_))) && settled.is_empty() {
             return None;
         }
     }
@@ -209,7 +218,8 @@ fn current_turn(
         reply,
         calls,
         end,
-        approval: live.driver.session().pending_approvals().first(),
+        approvals,
+        settled,
         current: true,
         marker: marker_of(live, live.marks.now()),
     };

@@ -7,7 +7,7 @@ use std::sync::mpsc::TryRecvError;
 use ch_runtime::LeftoverKind;
 use gpui_kit::Context;
 
-use super::{Live, Phase, SessionView, finished, marks, trace};
+use super::{Live, Phase, SessionView, answers, finished, marks, trace};
 use crate::driver::{self, Driver, EarlierTurns};
 use crate::launch::{self, Launched, Resumed};
 use crate::ledger::Ledger;
@@ -149,6 +149,7 @@ fn go_live_resumed(session: &str, place: Place, resumed: Resumed) -> Result<Live
         runner.retire(false);
         return Err("The runner exited before the session could start again.".to_string());
     }
+    let answers = answers::Answers::new(driver.session().withdrawn_approvals());
     Ok(Live {
         place,
         worktree: runner.worktree(),
@@ -166,6 +167,7 @@ fn go_live_resumed(session: &str, place: Place, resumed: Resumed) -> Result<Live
         stopped: false,
         traces: trace::Traces::default(),
         marks: marks::Marks::default(),
+        answers,
         restoring_to: None,
         finished: finished::Run::default(),
     })
@@ -194,6 +196,7 @@ impl Live {
         if replaced {
             self.traces.forget_turns();
             self.marks.forget_turns();
+            self.answers.forget_turns();
         }
         Thread {
             turns: self.turns,

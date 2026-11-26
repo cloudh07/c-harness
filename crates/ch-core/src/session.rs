@@ -186,6 +186,8 @@ enum Phase {
 pub struct Session {
     phase: Phase,
     pending: Vec<ApprovalRequest>,
+    // How many approvals omp took back while they still waited on the person.
+    withdrawn: usize,
     reply: String,
     tool_calls: Vec<ToolCall>,
     evidence: Vec<Evidence>,
@@ -241,6 +243,12 @@ impl Session {
     /// Approvals omp is waiting on, oldest first.
     pub fn pending_approvals(&self) -> &[ApprovalRequest] {
         &self.pending
+    }
+
+    /// How many approvals omp has taken back before the person answered them, over the whole
+    /// session. A take-back naming a request that was not waiting does not count.
+    pub fn withdrawn_approvals(&self) -> usize {
+        self.withdrawn
     }
 
     /// The assistant's text for the latest prompt, as streamed so far.
@@ -663,7 +671,9 @@ impl Session {
 
     fn on_ui_request(&mut self, frame: &Value) {
         if let Some(target) = withdrawn_approval(frame) {
+            let waiting = self.pending.len();
             self.pending.retain(|r| r.id() != target);
+            self.withdrawn += waiting - self.pending.len();
         } else if let Some(request) = ApprovalRequest::parse(frame) {
             self.pending.retain(|r| r.id() != request.id());
             self.pending.push(request);

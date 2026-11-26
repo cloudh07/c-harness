@@ -3,7 +3,8 @@
 //!
 //! While the turn is on a trace, that trace's header is the turn's activity line, so no other
 //! line follows it. Once the turn moves on, the trace folds to a row of cells unless the person
-//! opened it.
+//! opened it. A request the turn waits on is a card at the end of the reply; once answered or
+//! taken back, a line takes its place where the reply had got to.
 
 use ch_core::{ApprovalRequest, ToolCall};
 use ch_ui::Palette;
@@ -12,9 +13,11 @@ use ch_ui::cells::State;
 use ch_ui::thread::column as thread_column;
 use gpui_kit::{ClickEvent, Context, Div, ElementId, ParentElement, SharedString, Styled, div, px};
 
+use super::answers::{self, Settled};
 use super::marks::Marker;
 use super::trace::{Piece, StepLook, Steps, Traces, pieces, settled_header, steps};
 use super::{Phase, SessionView};
+use crate::approval_card::approval_card;
 use crate::reply_rows::{Above, Doing, End, prompt_bubble, reply_body, reply_column, reply_end};
 use crate::thread_rows::{Elapsed, Out, checkpoint_marker, restore_button, restoring_marker};
 use crate::trace_rows::{Fold, TraceHeader, TraceStep, part, trace};
@@ -36,8 +39,11 @@ pub(super) struct Turn<'a> {
     pub calls: &'a [ToolCall],
     /// How the reply ended, or `None` when the turn settled with no text.
     pub end: Option<End>,
-    /// The request the turn is held on, if it is still going.
-    pub approval: Option<&'a ApprovalRequest>,
+    /// The requests waiting on the person, each drawn as a card at the end of the reply. The
+    /// first is the one the turn is held on while it is going.
+    pub approvals: &'a [ApprovalRequest],
+    /// The lines of the turn's requests that stopped waiting, in the order they did.
+    pub settled: &'a [Settled],
     /// The turn under way or just ended, rather than one the thread has moved past.
     pub current: bool,
     /// The checkpoint above the prompt, which puts the tree back to before it.
@@ -104,9 +110,14 @@ fn look(calls: &[ToolCall], role: Role<'_>, approval: Option<&str>, current: boo
 }
 
 /// The turn's pieces, with an empty trace at the end for a request the turn waits on when the
-/// agent has not run anything since its last text, so the request has a step to light.
-fn cut<'a>(reply: &'a str, calls: &'a [ToolCall], waiting: bool) -> Vec<Piece<'a>> {
-    let mut out = pieces(reply, calls);
+/// agent has not run anything since its last text or line, so the request has a step to light.
+fn cut<'a>(
+    reply: &'a str,
+    calls: &'a [ToolCall],
+    lines: &'a [Settled],
+    waiting: bool,
+) -> Vec<Piece<'a>> {
+    let mut out = pieces(reply, calls, lines);
     if waiting && !matches!(out.last(), Some(Piece::Trace(_))) {
         out.push(Piece::Trace(&[]));
     }
@@ -215,8 +226,8 @@ pub(super) fn turn(
         Some(End::Going(doing)) => Some(doing),
         _ => None,
     };
-    let approval = turn.approval.filter(|_| doing.is_some());
-    let cut = cut(turn.reply, turn.calls, approval.is_some());
+    let approval = turn.approvals.first().filter(|_| doing.is_some());
+    let cut = cut(turn.reply, turn.calls, turn.settled, approval.is_some());
     let count = cut.len();
     let ends_on_trace = matches!(cut.last(), Some(Piece::Trace(_)));
     let drawn: Vec<(Div, Above)> = cut
@@ -240,6 +251,7 @@ pub(super) fn turn(
                 let view = trace_view(cx, p, traces, (id, key), look, reduce_motion);
                 (view, Above::Text)
             }
+            Piece::Settled(line) => (answers::line(p, &line.how), Above::Text),
         })
         .collect();
     let above = drawn.last().map_or(Above::Nothing, |&(_, above)| above);
@@ -255,6 +267,12 @@ pub(super) fn turn(
         (piece, ending) => piece.or(ending),
     };
     column.extend(last);
+    // The cards come after the trace whose step waits on them, the last thing the turn did.
+    column.extend(
+        turn.approvals
+            .iter()
+            .map(|request| approval_card(p, request, cx)),
+    );
     let reply = if column.is_empty() {
         muted(p, NO_REPLY)
     } else {
@@ -353,14 +371,33 @@ mod tests {
     #[test]
     fn a_request_with_no_trace_to_light_gets_one() {
         let calls = [call("t1", "read", ToolStatus::Succeeded)];
-        assert_eq!(cut("", &[], true), [Piece::Trace(&[])]);
+        assert_eq!(cut("", &[], &[], true), [Piece::Trace(&[])]);
         assert_eq!(
-            cut("Checking.", &[], true),
+            cut("Checking.", &[], &[], true),
             [Piece::Text("Checking."), Piece::Trace(&[])]
         );
-        assert_eq!(cut("", &calls, true), [Piece::Trace(&calls)]);
-        assert_eq!(cut("Checking.", &[], false), [Piece::Text("Checking.")]);
-        assert_eq!(cut("", &[], false), []);
+        assert_eq!(cut("", &calls, &[], true), [Piece::Trace(&calls)]);
+        assert_eq!(
+            cut("Checking.", &[], &[], false),
+            [Piece::Text("Checking.")]
+        );
+        assert_eq!(cut("", &[], &[], false), []);
+    }
+
+    #[test]
+    fn a_request_after_an_answered_one_gets_a_trace_of_its_own() {
+        let lines = [Settled {
+            spot: answers::Spot {
+                reply_at: 0,
+                calls: 0,
+            },
+            how: answers::How::Withdrawn,
+        }];
+        assert_eq!(
+            cut("", &[], &lines, true),
+            [Piece::Settled(&lines[0]), Piece::Trace(&[])]
+        );
+        assert_eq!(cut("", &[], &lines, false), [Piece::Settled(&lines[0])]);
     }
 
     #[test]

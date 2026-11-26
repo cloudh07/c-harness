@@ -1,19 +1,17 @@
-//! The prompt box at the bottom of the screen, and the approvals waiting just above it.
+//! The prompt box at the bottom of the screen.
 
 use ch_core::SessionState;
 use gpui_kit::base::{Button, Textarea};
 use gpui_kit::{
-    ClickEvent, Context, Div, InteractiveElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, div, px, rgb,
+    ClickEvent, Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement,
+    Styled, div, px, rgb,
 };
 
 use super::{OpenSettings, Phase, SessionView, is_working};
-use crate::approval_card::approval_card;
 use crate::assets::{Icon, icon, provider_logo};
 use crate::view_model::cap_hint;
 use crate::widgets::{Tone, icon_button, tip};
 
-const APPROVALS_HEIGHT: f32 = 360.0;
 const CHIP_ICON: f32 = 14.0;
 const CHEVRON: f32 = 12.0;
 const SEND_HINT: &str = "Enter sends. Shift+Enter adds a line.";
@@ -25,7 +23,7 @@ fn live_hint(closed: bool, state: SessionState, can_prompt: bool) -> &'static st
     } else if state == SessionState::Landed {
         "This session has landed. Start a new session for the next change."
     } else if state == SessionState::NeedsYou {
-        "Answer the approval above so the agent can go on."
+        "Answer the approval in the thread so the agent can go on."
     } else if is_working(state) {
         "The agent is working. Send a follow-up once it is ready for review."
     } else if can_prompt {
@@ -65,28 +63,6 @@ fn session_hint(
 }
 
 impl SessionView {
-    pub(super) fn approvals(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
-        let Phase::Live(live) = &self.phase else {
-            return None;
-        };
-        let pending = live.driver.session().pending_approvals();
-        if pending.is_empty() {
-            return None;
-        }
-        let p = self.palette;
-        let cards: Vec<_> = pending.iter().map(|r| approval_card(p, r, cx)).collect();
-        Some(
-            div()
-                .id("approvals")
-                .flex()
-                .flex_col()
-                .gap_2()
-                .max_h(px(APPROVALS_HEIGHT))
-                .overflow_y_scroll()
-                .children(cards),
-        )
-    }
-
     pub(super) fn composer(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let needs_setup = self.needs_setup();

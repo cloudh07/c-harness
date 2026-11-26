@@ -17,6 +17,7 @@ ch-protocol = { path = "../ch-protocol" }
 ch-runtime = { path = "../ch-runtime" }
 ch-ui = { path = "../ch-ui" }
 ch-vault = { path = "../ch-vault" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "5"
 gpui-kit = { workspace = true }
 serde = { workspace = true }

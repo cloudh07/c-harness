@@ -122,6 +122,11 @@ fn a_cancel_withdraws_only_its_own_approval() {
         r#"{"type":"extension_ui_request","id":"ui_8","method":"cancel","targetId":"ui_7"}"#,
     );
     assert_eq!(session.state(), SessionState::NeedsYou);
+    assert_eq!(
+        session.withdrawn_approvals(),
+        0,
+        "nothing waited under ui_7"
+    );
 
     feed(
         &mut session,
@@ -129,6 +134,21 @@ fn a_cancel_withdraws_only_its_own_approval() {
     );
     assert_eq!(session.state(), SessionState::Running);
     assert_eq!(session.pending_approvals(), []);
+    assert_eq!(session.withdrawn_approvals(), 1);
+}
+
+#[test]
+fn a_cancel_after_the_answer_withdraws_nothing() {
+    let mut session = running();
+    feed(&mut session, APPROVAL);
+    session.apply_action(&ClientAction::ApprovalAnswered {
+        id: "ui_1".to_owned(),
+    });
+    feed(
+        &mut session,
+        r#"{"type":"extension_ui_request","id":"ui_9","method":"cancel","targetId":"ui_1"}"#,
+    );
+    assert_eq!(session.withdrawn_approvals(), 0);
 }
 
 #[test]

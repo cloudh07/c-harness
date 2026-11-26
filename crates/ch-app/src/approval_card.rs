@@ -15,9 +15,10 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement, Styled, div, px, rgb,
 };
 
+use crate::assets::Icon;
 use crate::parts::{chip, risk_chip};
 use crate::session_view::SessionView;
-use crate::thread_rows::typed;
+use crate::thread_rows::{settled, typed};
 use crate::widgets::{MONO, Tone, button, drop_shadows, on_ground};
 
 /// The board's card: its inset from the column, padding, and the gap between its parts.
@@ -47,7 +48,7 @@ const LOOK_TOOLS: &[&str] = &["grep", "find", "ls"];
 pub const DENY_ONLY: &str =
     "The agent offered no way to approve this call, so it can only be denied.";
 /// The settled line of a request the agent took back before the person answered.
-pub const WITHDRAWN: &str = "The request was withdrawn before you answered";
+const WITHDRAWN: &str = "The request was withdrawn before you answered";
 
 /// The answers a card offers, in order, each with its tone. Exactly one is primary: the safe
 /// answer for the risk. A high-risk call is never approved for the whole session from its card.
@@ -149,8 +150,24 @@ fn level(risk: Risk) -> Level {
     }
 }
 
+/// The line an answered request leaves in the thread: a check after an approval, a cross after
+/// a denial, then who answered and at `at`, the time of day.
+pub fn answered_line(p: Palette, decision: ApprovalDecision, at: &str) -> Div {
+    let glyph = match decision {
+        ApprovalDecision::ApproveOnce | ApprovalDecision::ApproveForSession => Icon::Check,
+        ApprovalDecision::Deny => Icon::X,
+    };
+    settled(p, glyph, answered(decision, at))
+}
+
+/// The line a request leaves in the thread when the agent took it back before the person
+/// answered.
+pub fn withdrawn_line(p: Palette) -> Div {
+    settled(p, Icon::Info, WITHDRAWN)
+}
+
 /// The settled line of an answered request, `at` being the time it was answered.
-pub fn answered(decision: ApprovalDecision, at: &str) -> String {
+fn answered(decision: ApprovalDecision, at: &str) -> String {
     let what = match decision {
         ApprovalDecision::ApproveOnce => "Approved once",
         ApprovalDecision::ApproveForSession => "Approved for this session",

@@ -229,6 +229,14 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: approvals live in the thread. A card the agent waits on sits at the end of the turn,
+  after the trace whose step waits on it, for as long as the runner can take an answer; the dock
+  above the prompt box is gone, and the hint under the prompt points to the thread. Once a card
+  is answered it leaves a settled line where the reply had got to (`Approved once by you,
+  14:02`, local time), and a request omp takes back before an answer leaves `The request was
+  withdrawn before you answered` the same way. A line splits a trace as text does and keeps its place as the reply grows. Lines are
+  not kept across a resume. `ch-core` counts the withdrawn requests so the screen can tell an
+  answered card from a withdrawn one.
 - `ch-app`: the approval card as the board draws it. Its title says in plain words what the
   agent wants (`The agent wants to run a shell command`), a chip of cells shows the risk instead
   of the shield, and a line says why when the call is risky, with the policy's reason when omp

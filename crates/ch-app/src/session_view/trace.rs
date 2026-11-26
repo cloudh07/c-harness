@@ -13,46 +13,106 @@ use ch_ui::cells::State;
 use ch_ui::thread::tape::Tone;
 use gpui_kit::SharedString;
 
+use super::answers::Settled;
 use crate::view_model::{Action, trace_summary};
 
 /// The most steps one open trace lists, and the most cells its folded strip lays down. A longer
 /// trace shows its last steps under a line that counts the rest.
 pub(super) const SHOWN_STEPS: usize = 30;
 
-/// One stretch of a turn: text the agent wrote, or calls it ran with no text between them.
+/// One stretch of a turn: text the agent wrote, calls it ran with no text between them, or the
+/// line an approval left once it stopped waiting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Piece<'a> {
     Text(&'a str),
     Trace(&'a [ToolCall]),
+    Settled(&'a Settled),
 }
 
-/// `reply` cut where `calls` started, in the order they ran. Text that is only space is left
-/// out, so calls on either side of it share a trace. A call that started past the end of the
-/// reply, as one can after a retry cut the reply back, sits at its end.
-pub(super) fn pieces<'a>(reply: &'a str, calls: &'a [ToolCall]) -> Vec<Piece<'a>> {
-    let mut out = Vec::new();
-    let mut cut = 0;
-    let mut run = 0;
+/// `reply` cut where `calls` started and where `lines` settled, in the order those happened.
+/// Text that is only space is left out, so calls on either side of it share a trace; a line
+/// splits them as text does. A call or line placed past the end of the reply, as one can be
+/// after a retry cut the reply back, sits at its end.
+pub(super) fn pieces<'a>(
+    reply: &'a str,
+    calls: &'a [ToolCall],
+    lines: &'a [Settled],
+) -> Vec<Piece<'a>> {
+    let mut cutter = Cutter {
+        reply,
+        calls,
+        out: Vec::new(),
+        cut: 0,
+        run: 0,
+    };
+    let mut lines = lines.iter().peekable();
     for (i, call) in calls.iter().enumerate() {
-        let at = floor_boundary(reply, call.reply_at).max(cut);
-        let text = &reply[cut..at];
-        if !text.trim().is_empty() {
-            if run < i {
-                out.push(Piece::Trace(&calls[run..i]));
-            }
-            out.push(Piece::Text(text));
-            run = i;
+        while let Some(line) = lines.next_if(|line| line.spot.calls <= i) {
+            cutter.line(i, line);
         }
-        cut = at;
+        cutter.call(i, call.reply_at);
     }
-    if run < calls.len() {
-        out.push(Piece::Trace(&calls[run..]));
+    for line in lines {
+        cutter.line(calls.len(), line);
     }
-    let rest = &reply[cut..];
-    if !rest.trim().is_empty() {
-        out.push(Piece::Text(rest));
+    cutter.finish()
+}
+
+/// Cuts a reply into pieces from its start to its end.
+struct Cutter<'a> {
+    reply: &'a str,
+    calls: &'a [ToolCall],
+    out: Vec<Piece<'a>>,
+    /// How far into the reply the pieces so far reach.
+    cut: usize,
+    /// The first call not in a trace yet.
+    run: usize,
+}
+
+impl<'a> Cutter<'a> {
+    /// The reply from the cut to `at`, if it is more than space. The cut moves to `at`, or
+    /// stays where it is when `at` falls before it.
+    fn text(&mut self, at: usize) -> Option<&'a str> {
+        let reply = self.reply;
+        let at = floor_boundary(reply, at).max(self.cut);
+        let text = &reply[self.cut..at];
+        self.cut = at;
+        (!text.trim().is_empty()).then_some(text)
     }
-    out
+
+    /// Puts the calls before call `i` that are not in a trace yet into one.
+    fn trace(&mut self, i: usize) {
+        let calls = self.calls;
+        if self.run < i {
+            self.out.push(Piece::Trace(&calls[self.run..i]));
+        }
+        self.run = i;
+    }
+
+    /// Call `i`, which started `at` bytes into the reply.
+    fn call(&mut self, i: usize, at: usize) {
+        if let Some(text) = self.text(at) {
+            self.trace(i);
+            self.out.push(Piece::Text(text));
+        }
+    }
+
+    /// A line that settled before call `i` started.
+    fn line(&mut self, i: usize, line: &'a Settled) {
+        let text = self.text(line.spot.reply_at);
+        self.trace(i);
+        self.out.extend(text.map(Piece::Text));
+        self.out.push(Piece::Settled(line));
+    }
+
+    fn finish(mut self) -> Vec<Piece<'a>> {
+        self.trace(self.calls.len());
+        let rest = &self.reply[self.cut..];
+        if !rest.trim().is_empty() {
+            self.out.push(Piece::Text(rest));
+        }
+        self.out
+    }
 }
 
 /// The nearest place at or before `at` that falls between two characters of `text`.
@@ -212,6 +272,9 @@ impl Traces {
 
 #[cfg(test)]
 mod tests {
+    use ch_core::ApprovalDecision;
+
+    use super::super::answers::{How, Spot};
     use super::*;
 
     fn call(id: &str, name: &str, status: ToolStatus, reply_at: usize) -> ToolCall {
@@ -233,7 +296,7 @@ mod tests {
         let at = "I'll read the file.".len();
         let calls = [done("t1", at), done("t2", at)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Text("I'll read the file."),
                 Piece::Trace(&calls),
@@ -247,7 +310,7 @@ mod tests {
         let reply = "Looking.\n\n  \nFound it.";
         let calls = [done("t1", 8), done("t2", 11), done("t3", 13)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Text("Looking."),
                 Piece::Trace(&calls),
@@ -261,7 +324,7 @@ mod tests {
         let reply = "First.Second.";
         let calls = [done("t1", 0), done("t2", 6), done("t3", 13)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Trace(&calls[..1]),
                 Piece::Text("First."),
@@ -274,11 +337,117 @@ mod tests {
 
     #[test]
     fn a_turn_with_nothing_has_no_pieces_and_one_without_calls_is_all_text() {
-        assert_eq!(pieces("", &[]), []);
-        assert_eq!(pieces("  \n", &[]), []);
-        assert_eq!(pieces("Done.", &[]), [Piece::Text("Done.")]);
+        assert_eq!(pieces("", &[], &[]), []);
+        assert_eq!(pieces("  \n", &[], &[]), []);
+        assert_eq!(pieces("Done.", &[], &[]), [Piece::Text("Done.")]);
         let calls = [done("t1", 0)];
-        assert_eq!(pieces("", &calls), [Piece::Trace(&calls)]);
+        assert_eq!(pieces("", &calls, &[]), [Piece::Trace(&calls)]);
+    }
+
+    fn line(reply_at: usize, calls: usize, decision: ApprovalDecision) -> Settled {
+        Settled {
+            spot: Spot { reply_at, calls },
+            how: How::Answered {
+                decision,
+                at: "14:02".to_owned(),
+            },
+        }
+    }
+
+    fn withdrawn(reply_at: usize, calls: usize) -> Settled {
+        Settled {
+            spot: Spot { reply_at, calls },
+            how: How::Withdrawn,
+        }
+    }
+
+    #[test]
+    fn an_approved_call_runs_after_the_line_its_answer_left() {
+        let reply = "I'll run the tests. They pass.";
+        let at = "I'll run the tests.".len();
+        let calls = [call("t1", "bash", ToolStatus::Succeeded, at)];
+        let lines = [line(at, 0, ApprovalDecision::ApproveOnce)];
+        assert_eq!(
+            pieces(reply, &calls, &lines),
+            [
+                Piece::Text("I'll run the tests."),
+                Piece::Settled(&lines[0]),
+                Piece::Trace(&calls),
+                Piece::Text(" They pass."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_denied_request_leaves_its_line_between_the_text_around_it() {
+        let reply = "I'll delete the build. Leaving it, then.";
+        let at = "I'll delete the build.".len();
+        let lines = [line(at, 0, ApprovalDecision::Deny)];
+        assert_eq!(
+            pieces(reply, &[], &lines),
+            [
+                Piece::Text("I'll delete the build."),
+                Piece::Settled(&lines[0]),
+                Piece::Text(" Leaving it, then."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_splits_calls_that_would_share_a_trace() {
+        let reply = "Checking.Found it.";
+        let calls = [done("t1", 9), done("t2", 9)];
+        let lines = [withdrawn(9, 1)];
+        assert_eq!(
+            pieces(reply, &calls, &lines),
+            [
+                Piece::Text("Checking."),
+                Piece::Trace(&calls[..1]),
+                Piece::Settled(&lines[0]),
+                Piece::Trace(&calls[1..]),
+                Piece::Text("Found it."),
+            ]
+        );
+    }
+
+    #[test]
+    fn lines_at_one_spot_keep_the_order_they_settled_in() {
+        let lines = [line(5, 0, ApprovalDecision::ApproveOnce), withdrawn(5, 0)];
+        assert_eq!(
+            pieces("Ready.", &[], &lines),
+            [
+                Piece::Text("Ready"),
+                Piece::Settled(&lines[0]),
+                Piece::Settled(&lines[1]),
+                Piece::Text("."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_keeps_its_place_as_the_reply_grows() {
+        let lines = [line(7, 0, ApprovalDecision::ApproveForSession)];
+        let before = pieces("Before.", &[], &lines);
+        let after = pieces("Before. And then some more.", &[], &lines);
+        assert_eq!(before, [Piece::Text("Before."), Piece::Settled(&lines[0])]);
+        assert_eq!(after[..2], before[..]);
+        assert_eq!(after[2..], [Piece::Text(" And then some more.")]);
+    }
+
+    #[test]
+    fn a_line_past_the_end_of_a_cut_back_reply_sits_at_its_end() {
+        let reply = "Retrying.";
+        let calls = [done("t1", 4)];
+        let lines = [withdrawn(400, 1)];
+        assert_eq!(
+            pieces(reply, &calls, &lines),
+            [
+                Piece::Text("Retr"),
+                Piece::Trace(&calls),
+                Piece::Text("ying."),
+                Piece::Settled(&lines[0]),
+            ]
+        );
     }
 
     #[test]
@@ -287,7 +456,7 @@ mod tests {
         let reply = "Retrying.";
         let calls = [done("t1", 4), done("t2", 400)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Text("Retr"),
                 Piece::Trace(&calls[..1]),
@@ -300,13 +469,22 @@ mod tests {
     #[test]
     fn a_cut_never_splits_a_character() {
         let reply = "Việt Nam";
-        // Byte 2 falls inside "ệ", so the cut moves back to before it.
-        let calls = [done("t1", 2)];
+        // "ệ" takes bytes 2 to 4, so a cut at byte 3 or 4 moves back to before it.
+        let calls = [done("t1", 3)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Text("Vi"),
                 Piece::Trace(&calls),
+                Piece::Text("ệt Nam"),
+            ]
+        );
+        let lines = [withdrawn(4, 0)];
+        assert_eq!(
+            pieces(reply, &[], &lines),
+            [
+                Piece::Text("Vi"),
+                Piece::Settled(&lines[0]),
                 Piece::Text("ệt Nam"),
             ]
         );
@@ -320,7 +498,7 @@ mod tests {
         let reply = "One. Two.";
         let calls = [done("t1", 5), done("t2", 2)];
         assert_eq!(
-            pieces(reply, &calls),
+            pieces(reply, &calls, &[]),
             [
                 Piece::Text("One. "),
                 Piece::Trace(&calls),

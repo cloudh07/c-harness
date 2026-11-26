@@ -9,13 +9,11 @@ use gpui_kit::base::Button;
 use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px};
 use serde_json::json;
 
-use super::{core_figure, figure, side, specs};
+use super::{figure, side, specs};
 use crate::approval_card::{
-    WITHDRAWN, actions, answered, card_face, command, context_row, frame, top, why_line,
+    actions, answered_line, card_face, command, context_row, frame, top, why_line, withdrawn_line,
 };
-use crate::assets::Icon;
 use crate::parts::{chip, risk_chip};
-use crate::thread_rows::settled;
 use crate::widgets::{Tone, eyebrow};
 
 /// Wide enough for a card to sit as it does in the thread's column.
@@ -124,24 +122,20 @@ fn proposal(p: Palette) -> Div {
 
 /// The lines a card leaves in the thread once it is answered or taken back.
 fn answers(p: Palette) -> Div {
-    let line = |glyph, decision| settled(p, glyph, answered(decision, AT));
+    let line = |decision| answered_line(p, decision, AT);
     specs()
         .child(figure(
             p,
-            line(Icon::Check, ApprovalDecision::ApproveOnce),
+            line(ApprovalDecision::ApproveOnce),
             "Approved once",
         ))
         .child(figure(
             p,
-            line(Icon::Check, ApprovalDecision::ApproveForSession),
+            line(ApprovalDecision::ApproveForSession),
             "Approved for the session",
         ))
-        .child(figure(p, line(Icon::X, ApprovalDecision::Deny), "Denied"))
-        .child(core_figure(
-            p,
-            settled(p, Icon::Info, WITHDRAWN),
-            "Withdrawn by the agent",
-        ))
+        .child(figure(p, line(ApprovalDecision::Deny), "Denied"))
+        .child(figure(p, withdrawn_line(p), "Withdrawn by the agent"))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The session screen: the prompt, the run as it streams in, the approvals the agent is holding,
 //! and the review panel that ends in a pull request.
 
+mod answers;
 mod composer;
 mod exit;
 mod finished;
@@ -94,6 +95,8 @@ struct Live {
     traces: trace::Traces,
     /// The checkpoint each prompt this run sent can rewind to.
     marks: marks::Marks,
+    /// The lines approvals left once they stopped waiting.
+    answers: answers::Answers,
     /// The checkpoint the latest restore asked for, so its marker can say it is under way.
     restoring_to: Option<u32>,
     finished: finished::Run,
@@ -363,6 +366,10 @@ impl SessionView {
                 let before = follow::Shown::of(live.driver.session());
                 let pumped = live.driver.pump();
                 let caught_up = live.catch_up();
+                let spot = answers::Spot::after(live.driver.reply(), live.driver.run_tool_calls());
+                let settled = live
+                    .answers
+                    .sync(live.driver.session().withdrawn_approvals(), spot);
                 let capped = live
                     .driver
                     .enforce_cost_cap(self.settings.cost_cap_cents)
@@ -382,7 +389,7 @@ impl SessionView {
                 .flatten()
                 .collect();
                 if problems.is_empty() {
-                    pumped || caught_up.changed
+                    pumped || settled || caught_up.changed
                 } else {
                     self.message = Some(Err(problems.join(" ")));
                     true
@@ -442,6 +449,7 @@ impl SessionView {
                 message: "The runner exited before the session could start.".to_string(),
             };
         }
+        let answers = answers::Answers::new(driver.session().withdrawn_approvals());
         Phase::Live(Box::new(Live {
             place,
             worktree: runner.worktree(),
@@ -459,6 +467,7 @@ impl SessionView {
             stopped: false,
             traces: trace::Traces::default(),
             marks: marks::Marks::default(),
+            answers,
             restoring_to: None,
             finished: finished::Run::default(),
         }))
@@ -492,10 +501,12 @@ impl SessionView {
                     live.first_prompt.clone_from(&text);
                 }
                 let earlier = std::mem::replace(&mut live.prompt, text);
+                let lines = live.answers.take_now();
                 if let Some(turn) = finished_turn(earlier, previous) {
                     live.turns.push(turn);
                     live.traces.finish_turn(calls);
                     live.marks.finish_turn();
+                    live.answers.finish_turn(lines);
                 }
                 live.marks.sent(tree_at);
                 live.stopped = false;
@@ -542,10 +553,16 @@ impl SessionView {
     }
 
     pub fn answer(&mut self, id: &str, decision: ApprovalDecision, cx: &mut Context<Self>) {
-        if let Phase::Live(live) = &mut self.phase
-            && let Err(message) = live.driver.answer(id, decision)
-        {
-            self.message = Some(Err(message));
+        if let Phase::Live(live) = &mut self.phase {
+            // Where the reply had got to when the card was answered: the line takes its place.
+            let spot = answers::Spot::after(live.driver.reply(), live.driver.run_tool_calls());
+            match live.driver.answer(id, decision) {
+                Ok(()) => {
+                    let at = chrono::Local::now().format("%H:%M").to_string();
+                    live.answers.answered(decision, at, spot);
+                }
+                Err(message) => self.message = Some(Err(message)),
+            }
         }
         cx.notify();
     }
@@ -727,7 +744,6 @@ impl Render for SessionView {
                     .pt_2()
                     .pb_4()
                     .children(self.message_banner(cx))
-                    .children(self.approvals(cx))
                     .child(self.composer(cx)),
             );
         div()
