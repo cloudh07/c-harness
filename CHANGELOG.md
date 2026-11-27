@@ -229,6 +229,8 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the thread and the prompt box stop at the board's 720 px column. They used to stop
+  at 760 px including their side padding, so the column inside was 712 px.
 - `ch-app`: the prompt box as the board draws it. One card holds the field, three suggested
   first prompts while a new session has nothing typed, and a bar with the approval mode as cells
   and words (`Ask before edits`), the model, and Send. A tray under the card names the repository

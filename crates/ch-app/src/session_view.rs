@@ -22,6 +22,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use ch_core::{ApprovalDecision, FailureKind, SessionState};
+use ch_ui::tokens::layout;
 use ch_ui::{Palette, Status};
 use ch_vault::{SecretName, Vault};
 use gpui_kit::base::input::{InputEvent, TextareaState};
@@ -47,7 +48,12 @@ use leftovers::Leftovers;
 const TICK: Duration = Duration::from_millis(50);
 /// The sidebar key of a session that failed to launch before it had an id.
 const UNNAMED_ROW: &str = "launch-failed";
-const CONTENT_WIDTH: f32 = 760.0;
+/// The side padding of the thread and the dock, as `px_6` draws it, so a narrow window keeps
+/// some room at the edges.
+const CONTENT_GUTTER: f32 = 24.0;
+/// The outer width of the thread and the dock. Sizes include padding, so the column inside the
+/// gutters stops at the board's 720 px.
+const CONTENT_WIDTH: f32 = layout::THREAD_MAX + 2.0 * CONTENT_GUTTER;
 /// The key context the session's own keys, such as Esc to stop a run, are bound in.
 pub const KEY_CONTEXT: &str = "SessionView";
 
@@ -747,8 +753,7 @@ impl Render for SessionView {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .px_6()
-                    .pt_2()
+                    .px(px(CONTENT_GUTTER))
                     .pb_4()
                     .children(self.message_banner(cx))
                     .child(self.composer(window, cx)),
