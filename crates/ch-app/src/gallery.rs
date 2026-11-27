@@ -32,7 +32,8 @@
 //! approval card at low and high risk and when only Deny is offered, the board's proposal, and
 //! the lines a card leaves once answered, [`approval`]. With `--gallery-page=composer` it shows
 //! the prompt box empty, focused with a draft, during a run, while a request waits and once the
-//! session has landed, [`composer`].
+//! session has landed, [`composer`]. With `--gallery-page=top-bar` it shows the top bar in each
+//! state a session goes through, from not started to disconnected, [`top_bar`].
 
 mod activity;
 mod approval;
@@ -46,6 +47,7 @@ mod reply;
 mod rows;
 mod states;
 mod thread_lines;
+mod top_bar;
 mod trace;
 mod traces;
 
@@ -72,7 +74,7 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval` or `composer`.
+/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `composer` or `top-bar`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -104,6 +106,7 @@ enum Page {
     Reply,
     Approval,
     Composer,
+    TopBar,
 }
 
 impl Page {
@@ -130,10 +133,11 @@ impl Page {
             "reply" => Ok(Page::Reply),
             "approval" => Ok(Page::Approval),
             "composer" => Ok(Page::Composer),
+            "top-bar" => Ok(Page::TopBar),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
-                 states, parts, colors, rows, lines, activity, traces, reply, approval and \
-                 composer"
+                 states, parts, colors, rows, lines, activity, traces, reply, approval, \
+                 composer and top-bar"
             )),
         }
     }
@@ -307,6 +311,12 @@ impl Render for Gallery {
             (None, Page::Composer) => window
                 .child(composer::column("light", LIGHT))
                 .child(composer::column("dark", DARK)),
+            (None, Page::TopBar) => {
+                let reduce_motion = cx.reduce_motion();
+                window
+                    .child(top_bar::column("light", LIGHT, reduce_motion))
+                    .child(top_bar::column("dark", DARK, reduce_motion))
+            }
         }
     }
 }
@@ -561,6 +571,10 @@ mod tests {
             Page::from_args(args(&["--gallery-page=composer"])),
             Ok(Page::Composer)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=top-bar"])),
+            Ok(Page::TopBar)
+        );
     }
 
     #[test]
@@ -570,7 +584,7 @@ mod tests {
         assert!(
             err.contains(
                 "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces, \
-                 reply, approval and composer"
+                 reply, approval, composer and top-bar"
             ),
             "{err}"
         );

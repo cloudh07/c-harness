@@ -20,7 +20,8 @@ use crate::assets::{Icon, icon};
 use crate::ring::in_flight;
 use crate::view_model::{
     LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, branch_for, check_outcome, check_passed, checklist,
-    diff_files, diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows,
+    context_label, diff_files, diff_totals, elide_middle, first_chars, pr_link_allowed,
+    secret_rows, usage_label,
 };
 use crate::widgets::{
     Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted,
@@ -435,6 +436,8 @@ fn landed(p: Palette, landing: &Landing, github_repo: &str) -> Div {
         .child(link)
 }
 
+/// What the top bar leaves out: where the session runs, the folder it writes in, the token
+/// counts and the full context reading.
 fn session_details(p: Palette, live: &Live) -> Div {
     let item = |label: &'static str, value: String| {
         div()
@@ -444,12 +447,17 @@ fn session_details(p: Palette, live: &Live) -> Div {
             .child(muted(p, label))
             .child(div().text_xs().font_family(MONO).child(value))
     };
+    let sandbox = live.place.sandbox_label();
+    let totals = live.driver.usage().totals();
     section(p, "Session")
         .child(item("ID", live.session.clone()))
         .children((!live.version.is_empty()).then(|| item("Runner", live.version.clone())))
+        .children((!sandbox.is_empty()).then(|| item("Runs on", sandbox)))
         .children(
-            live.worktree
-                .as_ref()
-                .map(|path| item("Worktree", path.display().to_string())),
+            live.place
+                .folder(live.worktree.as_deref())
+                .map(|folder| item("Folder", folder)),
         )
+        .children(usage_label(&totals).map(|usage| item("Usage", usage)))
+        .children(context_label(live.driver.context()).map(|context| item("Context", context)))
 }

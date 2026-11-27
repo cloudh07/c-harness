@@ -405,7 +405,7 @@ pub fn busy_button(
     sized_busy_button(p, id, rest, busy, tone, tokens::button::MEDIUM, run)
 }
 
-fn sized_busy_button(
+pub fn sized_busy_button(
     p: Palette,
     id: impl Into<ElementId>,
     rest: &Face,

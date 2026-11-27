@@ -11,8 +11,8 @@ use crate::view_model::branch_for;
 use crate::widgets::{Run, hsla, prompt_chip};
 
 impl SessionView {
-    /// Where the session stands, as the composer reads it.
-    fn composer_status(&self) -> Status {
+    /// Where the session stands, as the composer and the top bar's Stop read it.
+    pub(super) fn composer_status(&self) -> Status {
         match &self.phase {
             Phase::Live(live) => {
                 let driver = &live.driver;

@@ -229,6 +229,17 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the session's top bar as the board draws it. It leads with the session's mark (the
+  Working cells while it runs, the ring only while it starts, a plug once the runner is gone),
+  then the title and a muted status word such as `Not started`, `Running` or `Disconnected`. A
+  failure only a person can clear, such as a land the secret scan refused, reads as `Needs your
+  answer`. On the right sit ten meter cells and words for the context (`52% context`, `86%
+  context, nearly full`), then what the run has cost, in the signal color once it reaches the cap.
+  Stop shows there while Esc would stop the run and reads `Stopping` until the agent has stopped,
+  beside Export transcript and Toggle inspector. The repository and branch left the bar for the
+  prompt box's tray. Where the session runs, its folder, the token counts and the full context
+  reading moved to the inspector's Session section. `--gallery-page=top-bar` shows the bar in
+  twelve states.
 - `ch-app`: the thread and the prompt box stop at the board's 720 px column. They used to stop
   at 760 px including their side padding, so the column inside was 712 px.
 - `ch-app`: the prompt box as the board draws it. One card holds the field, three suggested

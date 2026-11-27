@@ -54,7 +54,7 @@ pub fn row_mark(state: SessionState) -> StatusMark {
     }
 }
 
-/// The chip's word. Shorter than [`super::state_label`], which the session header uses.
+/// The chip's word. Shorter than [`super::state_label`], which the top bar uses.
 pub fn status_word(state: SessionState) -> &'static str {
     match state {
         SessionState::Idle => "Idle",

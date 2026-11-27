@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-use ch_core::{ApprovalDecision, FailureKind, SessionState};
+use ch_core::{ApprovalDecision, SessionState};
 use ch_ui::tokens::layout;
 use ch_ui::{Palette, Status};
 use ch_vault::{SecretName, Vault};
@@ -40,7 +40,7 @@ use crate::ledger::Ledger;
 use crate::settings::{self, Problem, Settings};
 use crate::view_model::{
     Place, SidebarRow, checklist, diff_totals, land_request, live_title, row_status, row_time,
-    session_id, session_started_secs, session_title, state_label, transcript_file_name,
+    session_id, session_started_secs, session_title, transcript_file_name,
 };
 use crate::widgets::{Tone, banner, icon_button};
 use leftovers::Leftovers;
@@ -137,26 +137,6 @@ fn list(problems: &[Problem]) -> String {
         .map(|p| p.message.as_str())
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn status_for(state: SessionState) -> Status {
-    match state {
-        SessionState::Idle => Status::Idle,
-        SessionState::Starting | SessionState::Running => Status::Running,
-        SessionState::NeedsYou => Status::NeedsYou,
-        SessionState::NeedsReview => Status::Review,
-        SessionState::Landed => Status::Done,
-        SessionState::Failed => Status::Error,
-    }
-}
-
-/// The header's colour and words for a session. A failure only a person can clear, such as a
-/// land the secret scan refused, reads as Needs you, which is also the inbox row it sits in.
-fn header_status(state: SessionState, failure: Option<FailureKind>) -> (Status, &'static str) {
-    if state == SessionState::Failed && failure == Some(FailureKind::NeedsHuman) {
-        return (Status::NeedsYou, state_label(SessionState::NeedsYou));
-    }
-    (status_for(state), state_label(state))
 }
 
 pub(crate) fn is_working(state: SessionState) -> bool {
@@ -773,35 +753,6 @@ impl Render for SessionView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_state_has_a_distinct_meaning_in_the_header() {
-        assert_eq!(status_for(SessionState::NeedsYou), Status::NeedsYou);
-        assert_eq!(status_for(SessionState::NeedsReview), Status::Review);
-        assert_eq!(status_for(SessionState::Failed), Status::Error);
-        assert_eq!(status_for(SessionState::Landed), Status::Done);
-    }
-
-    #[test]
-    fn a_failure_only_a_person_can_clear_reads_as_needs_you() {
-        assert_eq!(
-            header_status(SessionState::Failed, Some(FailureKind::NeedsHuman)),
-            (Status::NeedsYou, "Needs you")
-        );
-        assert_eq!(
-            header_status(SessionState::Failed, Some(FailureKind::Permanent)),
-            (Status::Error, "Failed")
-        );
-        assert_eq!(
-            header_status(SessionState::Failed, None),
-            (Status::Error, "Failed")
-        );
-        assert_eq!(
-            header_status(SessionState::Running, Some(FailureKind::NeedsHuman)),
-            (Status::Running, "Running"),
-            "a failure left over from an earlier run does not hide what the session does now"
-        );
-    }
 
     #[test]
     fn problem_lists_read_as_sentences() {

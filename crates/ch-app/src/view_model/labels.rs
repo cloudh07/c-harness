@@ -1,16 +1,23 @@
-//! Short labels for the header and the lists: a live session's title, how full its context is,
+//! Short labels for the top bar and the lists: a live session's title, how full its context is,
 //! and how long ago something happened.
 
 use ch_core::{ContextReading, ContextState};
+use ch_ui::cell_row::meter_words;
 
-use super::session_title;
+use super::{context_label, session_title};
 
 /// A live session whose first prompt is not known yet: a resumed one before its history loads,
 /// or one whose history held no prompt.
 const RESUMED_TITLE: &str = "Resumed session";
 
-/// From this share of the window up, the context reading is drawn as a warning.
-pub const CONTEXT_WARN_PERCENT: u64 = 80;
+/// How full the context is, as the top bar shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextLine {
+    /// The share of the window in use, for the meter's ten cells, or `None` when the window is
+    /// not known and there is nothing to measure against.
+    pub cells: Option<u8>,
+    pub words: String,
+}
 
 pub fn live_title(first_prompt: &str) -> String {
     let title = session_title(first_prompt);
@@ -30,13 +37,28 @@ pub(super) fn context_percent(tokens: u64, window: u64) -> u64 {
         .unwrap_or(0)
 }
 
-/// The window is known and at least `CONTEXT_WARN_PERCENT` full.
-pub fn context_near_full(state: ContextState) -> bool {
-    matches!(
-        state,
-        ContextState::Known(ContextReading { tokens, window: Some(window) })
-            if context_percent(tokens, window) >= CONTEXT_WARN_PERCENT
-    )
+/// The top bar's context: the meter and its words once the window is known, the inspector's
+/// words alone while it is not, and nothing before omp first answered. The meter's words say
+/// when it is nearly full; a window in use but under half a percent reads `<1%`, not 0.
+pub fn context_line(state: ContextState) -> Option<ContextLine> {
+    match state {
+        ContextState::Known(ContextReading {
+            tokens,
+            window: Some(window),
+        }) if window > 0 => {
+            let percent = u8::try_from(context_percent(tokens, window).min(100)).unwrap_or(100);
+            let words = if percent == 0 && tokens > 0 {
+                "<1% context".to_string()
+            } else {
+                meter_words(percent)
+            };
+            Some(ContextLine {
+                cells: Some(percent),
+                words,
+            })
+        }
+        other => context_label(other).map(|words| ContextLine { cells: None, words }),
+    }
 }
 
 /// How long ago `then` was, both in seconds since the Unix epoch. A time ahead of `now`, from
@@ -71,34 +93,73 @@ mod tests {
         assert_eq!(live_title("Fix the login\nmore"), "Fix the login");
     }
 
-    #[test]
-    fn the_context_warns_from_80_percent() {
-        let known = |tokens| {
-            ContextState::Known(ContextReading {
-                tokens,
-                window: Some(200_000),
-            })
-        };
-        assert!(!context_near_full(known(158_999)), "79.5% rounds to 79");
-        assert!(context_near_full(known(159_000)));
-        assert!(context_near_full(known(210_000)), "over the window");
-        let no_window = ContextState::Known(ContextReading {
-            tokens: 1_000_000,
-            window: None,
-        });
-        let zero_window = ContextState::Known(ContextReading {
-            tokens: 5,
-            window: Some(0),
-        });
-        for state in [
-            no_window,
-            zero_window,
-            ContextState::NotRead,
-            ContextState::Unknown,
-            ContextState::Compacting,
-        ] {
-            assert!(!context_near_full(state), "{state:?}");
+    fn known(tokens: u64, window: Option<u64>) -> ContextState {
+        ContextState::Known(ContextReading { tokens, window })
+    }
+
+    fn line(cells: Option<u8>, words: &str) -> ContextLine {
+        ContextLine {
+            cells,
+            words: words.to_string(),
         }
+    }
+
+    #[test]
+    fn a_known_window_gives_the_meter_and_its_words() {
+        let window = Some(200_000);
+        assert_eq!(
+            context_line(known(76_000, window)),
+            Some(line(Some(38), "38% context"))
+        );
+        assert_eq!(
+            context_line(known(158_999, window)),
+            Some(line(Some(79), "79% context")),
+            "79.5% rounds to 79"
+        );
+        assert_eq!(
+            context_line(known(159_000, window)),
+            Some(line(Some(80), "80% context, nearly full"))
+        );
+        assert_eq!(
+            context_line(known(210_000, window)),
+            Some(line(Some(100), "100% context, nearly full")),
+            "over the window"
+        );
+    }
+
+    #[test]
+    fn a_window_barely_in_use_is_not_called_empty() {
+        let window = Some(200_000);
+        assert_eq!(
+            context_line(known(900, window)),
+            Some(line(Some(0), "<1% context"))
+        );
+        assert_eq!(
+            context_line(known(0, window)),
+            Some(line(Some(0), "0% context"))
+        );
+    }
+
+    #[test]
+    fn without_a_window_the_bar_shows_words_alone() {
+        assert_eq!(
+            context_line(known(12_000, None)),
+            Some(line(None, "Context ≈12k tokens"))
+        );
+        assert_eq!(
+            context_line(known(5, Some(0))),
+            context_label(known(5, Some(0))).map(|words| ContextLine { cells: None, words }),
+            "a window of 0 has nothing to measure against"
+        );
+        assert_eq!(
+            context_line(ContextState::Unknown),
+            Some(line(None, "Context unknown"))
+        );
+        assert_eq!(
+            context_line(ContextState::Compacting),
+            Some(line(None, "Compacting context…"))
+        );
+        assert_eq!(context_line(ContextState::NotRead), None);
     }
 
     #[test]

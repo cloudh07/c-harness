@@ -17,19 +17,19 @@ mod trace_summary;
 pub use activity::{Now, Signals, now};
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
 pub use failure::{EMPTY_RUN_NOTE, failure_text, secret_rows};
-pub use labels::{age_label, context_near_full, live_title};
+pub use labels::{ContextLine, age_label, context_line, live_title};
 pub use land::{
     Checklist, LAND_STAGE, LandItem, Mark, REFRESH_DIFF, SHOW_DIFF, checklist, land_request,
     pr_link_allowed,
 };
-pub use place::{Place, Sandbox, elide_middle, last_folder};
+pub use place::{Place, elide_middle, last_folder};
 pub use reply::{Block, Code, Tail, blocks, tail};
 pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 pub use tool_words::Action;
 pub use trace_summary::trace_summary;
 
-/// About what fits in the session header next to its buttons.
+/// About what fits in the top bar next to its buttons.
 const TITLE_LIMIT: usize = 80;
 
 pub fn session_id(epoch_ms: u64) -> String {
@@ -44,12 +44,13 @@ pub fn transcript_file_name(session: &str) -> String {
     format!("{session}.jsonl")
 }
 
+/// The top bar's word for a state, longer than the chip's [`status_word`].
 pub fn state_label(state: SessionState) -> &'static str {
     match state {
         SessionState::Idle => "Waiting for a prompt",
         SessionState::Starting => "Starting",
         SessionState::Running => "Running",
-        SessionState::NeedsYou => "Needs you",
+        SessionState::NeedsYou => "Needs your answer",
         SessionState::NeedsReview => "Needs review",
         SessionState::Landed => "Landed",
         SessionState::Failed => "Failed",
