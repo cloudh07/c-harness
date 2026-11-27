@@ -229,6 +229,15 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the inspector as the board draws it, 340 px wide with three tabs: Changes, Checks
+  and Checkpoints. Changes opens on the totals (`2 files changed`, `+26 −9`), then a card for
+  each file with its counts and its hunks under the line each one starts on. Added and removed
+  lines sit on the add and delete tints. The app reads the patch itself, so a card stops at 40
+  lines, the cards stop at 200 lines and 12 files, an image reads as binary, and a cut patch says
+  so under the cards. The Show diff button and the Session details sit at the foot of Changes.
+  Checkpoints says when checkpoints are off instead of showing nothing. Land stays under the tabs
+  on every tab and takes at most half the panel's height. `--gallery-page=inspector` shows the
+  board's change and a cut patch in both themes.
 - `ch-app`: the session's top bar as the board draws it. It leads with the session's mark (the
   Working cells while it runs, the ring only while it starts, a plug once the runner is gone),
   then the title and a muted status word such as `Not started`, `Running` or `Disconnected`. A

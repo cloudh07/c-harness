@@ -1,4 +1,5 @@
-//! The review panel on the right: what changed, whether the checks pass, and the land.
+//! The inspector on the right: tabs for what changed, the checks and the checkpoints, with the
+//! land pinned under them.
 
 mod checklist;
 mod checkpoints;
@@ -8,27 +9,26 @@ use std::time::Duration;
 use ch_core::{Diff, Landing};
 use ch_protocol::runner::SecretScan;
 use ch_ui::ring::SM;
+use ch_ui::tokens::{layout, space};
 use ch_ui::{Palette, Status};
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt, App, ClickEvent, Context, Div, InteractiveElement,
-    IntoElement, ParentElement, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
-    div, ease_out_quint, px, rgb,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    ease_out_quint, px, relative, rgb,
 };
 
 use super::{Live, OpenSettings, SessionView};
 use crate::assets::{Icon, icon};
+use crate::inspector::{self, Tab};
 use crate::ring::in_flight;
 use crate::view_model::{
-    LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, branch_for, check_outcome, check_passed, checklist,
-    context_label, diff_files, diff_totals, elide_middle, first_chars, pr_link_allowed,
-    secret_rows, usage_label,
+    LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, check_outcome, check_passed, checklist, context_label,
+    diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows, usage_label,
 };
 use crate::widgets::{
     Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted,
 };
 
-const PANEL_WIDTH: f32 = 288.0;
-const SHOWN_FILES: usize = 12;
 const SHOWN_CHECKS: usize = 6;
 const SHOWN_SECRETS: usize = 6;
 /// Characters of `path:line` a finding row shows before it drops the middle, so the line number
@@ -41,28 +41,52 @@ const FADE: Duration = Duration::from_millis(200);
 const FADE_FLOOR: f32 = 0.25;
 const SHORT_COMMIT: usize = 12;
 const ROW_ICON: f32 = 14.0;
+/// The most of the panel's height the pinned land takes; past it the land scrolls on its own.
+const LAND_SHARE: f32 = 0.5;
+const CHECKPOINTS_OFF: &str = "Checkpoints are off for this session.";
 
 impl SessionView {
-    pub(super) fn review_panel(&self, live: &Live, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn review_panel(&self, live: &Live, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
+        let pane = match self.tab {
+            Tab::Changes => self.changes(live, cx),
+            Tab::Checks => self.checks(live, cx),
+            Tab::Checkpoints => self
+                .checkpoints_section(live, cx)
+                .unwrap_or_else(|| pane().child(muted(p, CHECKPOINTS_OFF))),
+        };
         div()
-            .id("review-panel")
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(PANEL_WIDTH))
+            .w(px(layout::INSPECTOR))
             .h_full()
-            .overflow_y_scroll()
             .bg(rgb(p.surface))
             .border_l_1()
             .border_color(rgb(p.border))
-            .child(self.changes(live, cx))
-            .children(self.checkpoints_section(live, cx))
-            .child(self.checks(live, cx))
-            .child(self.land_section(live, cx))
-            .child(session_details(p, live))
+            .child(inspector::tab_bar(self.tabs.clone()))
+            .child(
+                div()
+                    .id("inspector-pane")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(pane),
+            )
+            .child(
+                div()
+                    .id("land-foot")
+                    .flex_none()
+                    .max_h(relative(LAND_SHARE))
+                    .overflow_y_scroll()
+                    .border_t_1()
+                    .border_color(rgb(p.border))
+                    .child(self.land_section(live, cx)),
+            )
     }
 
+    /// The diff as the board's file cards, the button that asks for it again, and the details
+    /// the top bar leaves out.
     fn changes(&self, live: &Live, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let diff = live.driver.session().last_diff();
@@ -71,34 +95,46 @@ impl SessionView {
         } else {
             SHOW_DIFF
         };
-        section(p, "Changes")
+        let ask = icon_text_button(
+            p,
+            "diff",
+            Icon::FileDiff,
+            label,
+            Tone::Plain,
+            live.driver.can_review(),
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diff(cx)));
+        div()
+            .flex()
+            .flex_col()
+            .child(self.diff_cards(diff))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .child(icon(Icon::GitBranch, px(ROW_ICON), p.text_muted))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(MONO)
-                            .child(branch_for(&live.session)),
-                    ),
+                start(ask)
+                    .px(px(space::PANEL_PADDING))
+                    .pb(px(space::PANEL_PADDING)),
             )
-            .child(diff_summary(p, diff))
-            .child(start(
-                icon_text_button(
-                    p,
-                    "diff",
-                    Icon::FileDiff,
-                    label,
-                    Tone::Plain,
-                    live.driver.can_review(),
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diff(cx))),
-            ))
+            .child(
+                session_details(p, live)
+                    .border_t_1()
+                    .border_color(rgb(p.border)),
+            )
+    }
+
+    fn diff_cards(&self, diff: Option<&Diff>) -> Div {
+        let p = self.palette;
+        let Some(diff) = diff else {
+            return pane().child(muted(p, "No diff yet."));
+        };
+        if diff.patch.is_empty() {
+            return pane().child(muted(p, format!("No changes against {}.", diff.base)));
+        }
+        let files = self.parsed.files(&diff.patch);
+        // git's stat counts the files a cut patch lost; the cards only know what they read.
+        let totals = diff_totals(&diff.stat).unwrap_or_else(|| inspector::totals_of(&files));
+        inspector::changes(p, totals, &files).children(
+            diff.truncated
+                .then(|| inspector::note(p, inspector::CUT_SHORT)),
+        )
     }
 
     fn checks(&self, live: &Live, cx: &mut Context<Self>) -> Div {
@@ -152,7 +188,7 @@ impl SessionView {
             icon_text_button(p, "add-check", Icon::Plus, "Add a check", Tone::Plain, true)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(OpenSettings)))
         };
-        section(p, "Checks")
+        pane()
             .children(runs.is_empty().then(|| muted(p, empty)))
             .children(rows)
             .child(start(action))
@@ -298,85 +334,19 @@ impl SessionView {
     }
 }
 
+/// One stack of rows in the inspector, padded like the board's panel.
+fn pane() -> Div {
+    div().flex().flex_col().gap_2().p(px(space::PANEL_PADDING))
+}
+
+/// A pane under a heading, for the parts a tab does not already name.
 fn section(p: Palette, title: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .p_4()
-        .border_b_1()
-        .border_color(rgb(p.border))
-        .child(eyebrow(p, title))
+    pane().child(eyebrow(p, title))
 }
 
 /// Keeps a button at its own width inside a column that would stretch it.
 fn start(element: impl IntoElement) -> Div {
     div().flex().child(element)
-}
-
-fn diff_summary(p: Palette, diff: Option<&Diff>) -> Div {
-    let Some(diff) = diff else {
-        return muted(p, "No diff yet.");
-    };
-    if diff.patch.is_empty() {
-        return muted(p, format!("No changes against {}.", diff.base));
-    }
-    let files = diff_files(&diff.stat);
-    let hidden = files.len().saturating_sub(SHOWN_FILES);
-    let totals = diff_totals(&diff.stat).map(|t| {
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_sm()
-            .child(format!(
-                "{} {}",
-                t.files,
-                if t.files == 1 { "file" } else { "files" }
-            ))
-            .child(
-                div()
-                    .text_color(rgb(p.status(Status::Done)))
-                    .child(format!("+{}", t.insertions)),
-            )
-            .child(
-                div()
-                    .text_color(rgb(p.status(Status::Error)))
-                    .child(format!("−{}", t.deletions)),
-            )
-    });
-    let rows = files.into_iter().take(SHOWN_FILES).map(|(path, change)| {
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_xs()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(MONO)
-                    .child(path.to_string()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .text_color(rgb(p.text_faint))
-                    .child(change.to_string()),
-            )
-    });
-    div()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .children(totals)
-        .children(rows)
-        .children((hidden > 0).then(|| muted(p, format!("{hidden} more in the full diff."))))
-        .children(
-            diff.truncated
-                .then(|| muted(p, "The diff is cut short. The worktree has all of it.")),
-        )
 }
 
 fn landed(p: Palette, landing: &Landing, github_repo: &str) -> Div {

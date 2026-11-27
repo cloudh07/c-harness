@@ -8,6 +8,7 @@ mod cost;
 mod failure;
 mod labels;
 mod land;
+mod patch;
 mod place;
 mod reply;
 mod sidebar;
@@ -22,6 +23,7 @@ pub use land::{
     Checklist, LAND_STAGE, LandItem, Mark, REFRESH_DIFF, SHOW_DIFF, checklist, land_request,
     pr_link_allowed,
 };
+pub use patch::{FileDiff, Line, LineKind, files as patch_files};
 pub use place::{Place, elide_middle, last_folder};
 pub use reply::{Block, Code, Tail, blocks, tail};
 pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
@@ -139,21 +141,6 @@ pub fn diff_totals(stat: &str) -> Option<DiffTotals> {
         }
     }
     Some(totals)
-}
-
-/// Each whole file line of `git diff --stat`: the path and the count git printed (`12`, `Bin`).
-/// A line cut off at the end of a truncated stat is skipped rather than shown with a wrong count.
-pub fn diff_files(stat: &str) -> Vec<(&str, &str)> {
-    stat.split_inclusive('\n')
-        .filter(|line| line.ends_with('\n'))
-        .filter_map(|line| line.rsplit_once(" | "))
-        .map(|(path, change)| {
-            (
-                path.trim(),
-                change.split_whitespace().next().unwrap_or_default(),
-            )
-        })
-        .collect()
 }
 
 /// A one-line name for a session: the first written line of its prompt, cut to fit a header.
@@ -332,23 +319,6 @@ mod tests {
         assert_eq!(diff_totals(" src/main.rs | 12 ++++++++----\n src/li"), None);
         assert_eq!(diff_totals("warning: something odd\n"), None);
         assert_eq!(diff_totals(" 2 files changed, 3 carrots(+)\n"), None);
-    }
-
-    #[test]
-    fn diff_files_lists_whole_lines_only() {
-        assert_eq!(
-            diff_files(STAT),
-            vec![
-                ("src/main.rs", "12"),
-                ("README.md", "3"),
-                ("logo.png", "Bin")
-            ]
-        );
-        assert_eq!(
-            diff_files(" src/main.rs | 12 ++++\n src/lib.rs | 1"),
-            vec![("src/main.rs", "12")]
-        );
-        assert_eq!(diff_files(""), Vec::<(&str, &str)>::new());
     }
 
     #[test]

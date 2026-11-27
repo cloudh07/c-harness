@@ -33,7 +33,9 @@
 //! the lines a card leaves once answered, [`approval`]. With `--gallery-page=composer` it shows
 //! the prompt box empty, focused with a draft, during a run, while a request waits and once the
 //! session has landed, [`composer`]. With `--gallery-page=top-bar` it shows the top bar in each
-//! state a session goes through, from not started to disconnected, [`top_bar`].
+//! state a session goes through, from not started to disconnected, [`top_bar`]. With
+//! `--gallery-page=inspector` it shows the inspector with its tabs over the Changes tab, the
+//! board's change read into file cards and a cut patch, [`inspector`].
 
 mod activity;
 mod approval;
@@ -41,6 +43,7 @@ mod buttons;
 mod cells;
 mod colors;
 mod composer;
+mod inspector;
 mod lab;
 mod parts;
 mod reply;
@@ -74,7 +77,8 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `composer` or `top-bar`.
+/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `composer`, `top-bar`
+/// or `inspector`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 /// What the live Copy button on the button page puts on the clipboard.
 const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
@@ -107,6 +111,7 @@ enum Page {
     Approval,
     Composer,
     TopBar,
+    Inspector,
 }
 
 impl Page {
@@ -134,10 +139,11 @@ impl Page {
             "approval" => Ok(Page::Approval),
             "composer" => Ok(Page::Composer),
             "top-bar" => Ok(Page::TopBar),
+            "inspector" => Ok(Page::Inspector),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
                  states, parts, colors, rows, lines, activity, traces, reply, approval, \
-                 composer and top-bar"
+                 composer, top-bar and inspector"
             )),
         }
     }
@@ -161,15 +167,7 @@ pub fn open(cx: &mut App) -> Result<()> {
     gpui_kit::open_window(options, cx, move |_, cx| {
         cx.new(|cx| {
             let live = [LIGHT, DARK].map(|p| {
-                cx.new(|cx| {
-                    Segmented::new(
-                        "seg-live",
-                        "View",
-                        ["Changes", "Checks", "Checkpoints"],
-                        p,
-                        cx,
-                    )
-                })
+                cx.new(|cx| Segmented::new("seg-live", "View", crate::inspector::TAB_LABELS, p, cx))
             });
             let copy = [LIGHT, DARK].map(|p| {
                 cx.new(|_| {
@@ -317,6 +315,9 @@ impl Render for Gallery {
                     .child(top_bar::column("light", LIGHT, reduce_motion))
                     .child(top_bar::column("dark", DARK, reduce_motion))
             }
+            (None, Page::Inspector) => window
+                .child(inspector::column("light", LIGHT))
+                .child(inspector::column("dark", DARK)),
         }
     }
 }
@@ -575,6 +576,10 @@ mod tests {
             Page::from_args(args(&["--gallery-page=top-bar"])),
             Ok(Page::TopBar)
         );
+        assert_eq!(
+            Page::from_args(args(&["--gallery-page=inspector"])),
+            Ok(Page::Inspector)
+        );
     }
 
     #[test]
@@ -584,7 +589,7 @@ mod tests {
         assert!(
             err.contains(
                 "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces, \
-                 reply, approval, composer and top-bar"
+                 reply, approval, composer, top-bar and inspector"
             ),
             "{err}"
         );

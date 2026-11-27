@@ -1,11 +1,11 @@
-//! The checkpoints section of the review panel: one per run, each with its diff and a restore.
+//! The Checkpoints tab of the inspector: one per run, each with its diff and a restore.
 
 use ch_core::previous_turn;
 use ch_protocol::runner::{Checkpoint, CheckpointKind};
 use ch_ui::ring::SM;
 use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
-use super::{ROW_ICON, section};
+use super::{ROW_ICON, pane};
 use crate::assets::{Icon, icon};
 use crate::driver;
 use crate::ring::in_flight;
@@ -35,7 +35,7 @@ impl SessionView {
             .map(|c| self.checkpoint_row(c, now, can_review, can_restore, cx))
             .collect();
         Some(
-            section(p, "Checkpoints")
+            pane()
                 .children(
                     busy(driver.restoring(), driver.saving_checkpoint())
                         .map(|text| in_flight(p, SM, text).text_xs()),

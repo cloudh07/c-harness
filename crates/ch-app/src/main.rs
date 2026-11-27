@@ -11,6 +11,7 @@ mod copy;
 mod driver;
 mod first_run;
 mod gallery;
+mod inspector;
 mod launch;
 mod ledger;
 mod link;

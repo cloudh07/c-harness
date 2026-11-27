@@ -35,8 +35,10 @@ use gpui_kit::{
 use crate::assets::Icon;
 use crate::composer_card;
 use crate::driver::{self, Driver};
+use crate::inspector::{self, TAB_LABELS, Tab};
 use crate::launch::{self, Launched, Resumed, Runner};
 use crate::ledger::Ledger;
+use crate::seg::{Picked, Segmented};
 use crate::settings::{self, Problem, Settings};
 use crate::view_model::{
     Place, SidebarRow, checklist, diff_totals, land_request, live_title, row_status, row_time,
@@ -119,6 +121,11 @@ pub struct SessionView {
     prompt: Entity<TextareaState>,
     message: Option<Result<String, String>>,
     review_open: bool,
+    /// The inspector's tabs, and the pane they picked.
+    tabs: Entity<Segmented>,
+    tab: Tab,
+    /// The Changes tab's cards for the last diff, read once.
+    parsed: inspector::Parsed,
     leftovers: Leftovers,
     follow: follow::Follow,
     /// Seconds since the Unix epoch at the last tick, so times on screen move on with the clock.
@@ -173,6 +180,14 @@ impl SessionView {
         });
         let mut subscriptions = vec![cx.subscribe_in(&prompt, window, Self::on_prompt_event)];
         subscriptions.extend(exit::save_on_exit(cx));
+        let tabs =
+            cx.new(|cx| Segmented::new("inspector-tabs", "Inspector", TAB_LABELS, palette, cx));
+        subscriptions.push(cx.subscribe(&tabs, |this, _, event: &Picked, cx| {
+            if let Some(tab) = Tab::at(event.0) {
+                this.tab = tab;
+                cx.notify();
+            }
+        }));
         let ticker = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -189,6 +204,9 @@ impl SessionView {
             prompt,
             message: None,
             review_open: true,
+            tabs,
+            tab: Tab::default(),
+            parsed: inspector::Parsed::default(),
             leftovers,
             follow: follow::Follow::new(cx),
             second: driver::epoch_ms() / 1_000,
@@ -200,6 +218,8 @@ impl SessionView {
 
     pub fn set_palette(&mut self, palette: Palette, cx: &mut Context<Self>) {
         self.palette = palette;
+        self.tabs
+            .update(cx, |tabs, cx| tabs.set_palette(palette, cx));
         cx.notify();
     }
 
