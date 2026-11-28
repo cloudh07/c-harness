@@ -7,12 +7,13 @@ use ch_ui::thread::column;
 use ch_ui::{Palette, Status};
 use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
+use super::follow::Follow;
 use super::marks::{self, Marker};
 use super::turn::{self, Turn};
 use super::{Live, OpenSettings, Phase, SessionView, list, now};
 use crate::assets::{Icon, icon};
 use crate::panels;
-use crate::reply_rows::{End, prompt_bubble};
+use crate::reply_rows::{End, SHOWN_CHARS, prompt_bubble};
 use crate::ring::in_flight;
 use crate::thread_rows::{empty_thread, restoring_marker, settled};
 use crate::view_model::EMPTY_RUN_NOTE;
@@ -108,17 +109,24 @@ impl SessionView {
             panels::landing(p, session.landing(), &self.settings.github_repo)
         };
         let turns = live.turns.len();
+        // Every row is keyed so the scroll area can hold the one being read where it is.
+        let follow = &self.follow;
+        let row = |key: &'static str, child: Option<Div>| child.map(|c| follow.row(key, c));
         div()
             .flex()
             .flex_col()
             .gap(px(column::GAP))
-            .children((live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))))
+            .children(row(
+                "hidden",
+                (live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))),
+            ))
             .children(live.turns.iter().enumerate().map(|(i, (prompt, reply))| {
                 let id = format!("turn-{i}");
                 let past = Turn {
                     id: &id,
                     prompt,
                     reply,
+                    room: SHOWN_CHARS,
                     calls: live.traces.past(i, turns),
                     end: (!reply.is_empty()).then_some(End::Complete { held: false }),
                     approvals: &[],
@@ -126,36 +134,54 @@ impl SessionView {
                     current: false,
                     marker: marker_of(live, live.marks.past(i, turns)),
                 };
-                turn::turn(cx, p, &live.traces, past, reduce_motion)
+                let view = turn::turn(cx, p, &live.traces, past, reduce_motion);
+                follow.row(id, view)
             }))
-            .children(current_turn(cx, p, live, reduce_motion))
-            .children(
+            .children(row(
+                "turn-now",
+                current_turn(cx, p, live, follow, reduce_motion),
+            ))
+            .children(row(
+                "restoring-foot",
                 restore_at_foot(live)
                     .map(|number| restoring_marker("restoring-foot", p, number, reduce_motion)),
-            )
-            .children(restored(session.notices()).map(|words| settled(p, Icon::Undo, words)))
-            .children(
+            ))
+            .children(row(
+                "restored",
+                restored(session.notices()).map(|words| settled(p, Icon::Undo, words)),
+            ))
+            .children(row(
+                "empty-run",
                 (session.run_was_empty() && session.checkpoints_on())
                     .then(|| muted(p, EMPTY_RUN_NOTE)),
-            )
-            .children(panels::failure(p, session.failure()))
-            .children(panels::warnings(p, session.warnings()))
-            .children(panels::notices(p, &other_notices(session.notices())))
-            .children(self.disconnected().then(|| {
-                banner(
-                    p,
-                    p.status(Status::NearCap),
-                    "The runner disconnected",
-                    "Its output ended, so nothing more will arrive. Work that has not landed \
-                     stays in its worktree. Start a new session to keep going.",
-                )
-            }))
-            .children(ask_review.then(|| self.review_prompt(cx)))
-            .children(panels::evidence(p, session.evidence()))
-            .children(panels::diff(p, session.last_diff()))
-            .children(panels::turn_diff(p, session.turn_diff()))
-            .children(landing)
-            .children(panels::log(p, live.driver.log()))
+            ))
+            .children(row("failure", panels::failure(p, session.failure())))
+            .children(row("warnings", panels::warnings(p, session.warnings())))
+            .children(row(
+                "notices",
+                panels::notices(p, &other_notices(session.notices())),
+            ))
+            .children(row(
+                "disconnected",
+                self.disconnected().then(|| {
+                    banner(
+                        p,
+                        p.status(Status::NearCap),
+                        "The runner disconnected",
+                        "Its output ended, so nothing more will arrive. Work that has not \
+                         landed stays in its worktree. Start a new session to keep going.",
+                    )
+                }),
+            ))
+            .children(row(
+                "review-prompt",
+                ask_review.then(|| self.review_prompt(cx)),
+            ))
+            .children(row("evidence", panels::evidence(p, session.evidence())))
+            .children(row("diff", panels::diff(p, session.last_diff())))
+            .children(row("turn-diff", panels::turn_diff(p, session.turn_diff())))
+            .children(row("landing", landing))
+            .children(row("log", panels::log(p, live.driver.log())))
     }
 
     /// Shown in the thread when the agent is done and the review panel is closed, so the next
@@ -188,11 +214,13 @@ impl SessionView {
 /// prompt: only a line while the earlier conversation loads, or the activity line while the
 /// agent is still on a turn it began before the resume. Approvals the agent waits on are cards
 /// in this turn for as long as the runner is there to take an answer, whatever the session's
-/// state reads, so a card is never left with no way to answer it.
+/// state reads, so a card is never left with no way to answer it. While the person reads, the
+/// reply keeps the start `follow` holds, so its text does not slide up under them.
 fn current_turn(
     cx: &Context<SessionView>,
     p: Palette,
     live: &Live,
+    follow: &Follow,
     reduce_motion: bool,
 ) -> Option<Div> {
     let reply = live.driver.reply();
@@ -216,6 +244,7 @@ fn current_turn(
         id: "turn-now",
         prompt: &live.prompt,
         reply,
+        room: room(follow.clip(reply).0),
         calls,
         end,
         approvals,
@@ -267,6 +296,12 @@ fn other_notices(notices: &[Notice]) -> Vec<Notice> {
         .collect()
 }
 
+/// How much of the current reply's last stretch is drawn, given the part `follow` keeps on
+/// screen: never less than a past reply gets, and all of a held start while the person reads.
+fn room(shown: &str) -> usize {
+    shown.chars().count().max(SHOWN_CHARS)
+}
+
 fn hidden_note(hidden: usize) -> String {
     if hidden == 1 {
         "1 earlier turn is not shown.".to_string()
@@ -294,6 +329,21 @@ mod tests {
     fn the_hidden_note_counts_turns() {
         assert_eq!(hidden_note(1), "1 earlier turn is not shown.");
         assert_eq!(hidden_note(3), "3 earlier turns are not shown.");
+    }
+
+    #[test]
+    fn the_current_reply_gets_the_room_of_a_held_start_and_never_less_than_a_past_one() {
+        assert_eq!(
+            room("short"),
+            SHOWN_CHARS,
+            "following: what a past reply gets"
+        );
+        let held = "é".repeat(SHOWN_CHARS + 700);
+        assert_eq!(
+            room(&held),
+            SHOWN_CHARS + 700,
+            "reading: all of the held start"
+        );
     }
 
     #[test]

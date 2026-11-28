@@ -35,6 +35,10 @@ pub(super) struct Turn<'a> {
     /// Empty for a turn read back from omp with no prompt, e.g. after compaction.
     pub prompt: &'a str,
     pub reply: &'a str,
+    /// The most characters of one stretch of the reply that are drawn. A longer stretch shows
+    /// its end. The current turn gets more while the person reads, so a start they are looking
+    /// at stays on screen as the reply grows.
+    pub room: usize,
     /// The tool calls the turn ran, in order.
     pub calls: &'a [ToolCall],
     /// How the reply ended, or `None` when the turn settled with no text.
@@ -236,7 +240,8 @@ pub(super) fn turn(
         .map(|(k, piece)| match piece {
             Piece::Text(text) => {
                 let going = doing.is_some() && k + 1 == count;
-                reply_body(&part(&reply_id, format!("text {k}")), p, text, going)
+                let id = part(&reply_id, format!("text {k}"));
+                reply_body(&id, p, text, going, turn.room)
             }
             Piece::Trace(calls) => {
                 let id = part(&reply_id, format!("trace {k}"));

@@ -30,7 +30,7 @@ const REPLY_GROUP: &str = "ch-reply";
 /// Pixels in a rem: the window's root font size, which the text view's gaps count in.
 const REM: f32 = 16.0;
 /// The most of one reply the thread draws. A longer reply shows its end, in whole blocks.
-const SHOWN_CHARS: usize = 20_000;
+pub(crate) const SHOWN_CHARS: usize = 20_000;
 /// Over a reply cut to its end.
 pub const CLIPPED: &str = "Only the end of this reply is shown.";
 /// The line under a reply the person stopped.
@@ -120,7 +120,7 @@ pub fn reply_view(
     reduce_motion: bool,
 ) -> Div {
     let id = id.into();
-    let (body, last) = reply_body(&id, p, text, matches!(end, End::Going(_)));
+    let (body, last) = reply_body(&id, p, text, matches!(end, End::Going(_)), SHOWN_CHARS);
     reply_column()
         .child(body)
         .child(reply_end(&id, p, text, end, last, reduce_motion))
@@ -133,14 +133,20 @@ pub(crate) fn reply_column() -> Div {
 }
 
 /// One stretch of a reply cut into its blocks, and what it ends on. `going` leaves a code block
-/// without its closing fence open, for a stretch still arriving. A stretch longer than the
-/// thread draws shows its last blocks under a note that says so.
-pub(crate) fn reply_body(id: &ElementId, p: Palette, text: &str, going: bool) -> (Div, Above) {
+/// without its closing fence open, for a stretch still arriving. A stretch longer than `room`
+/// characters shows its last blocks under a note that says so.
+pub(crate) fn reply_body(
+    id: &ElementId,
+    p: Palette,
+    text: &str,
+    going: bool,
+    room: usize,
+) -> (Div, Above) {
     let Tail {
         first,
         blocks: cut,
         clipped,
-    } = tail(blocks(text, going), SHOWN_CHARS);
+    } = tail(blocks(text, going), room);
     let last = above(cut.last());
     let body = (first..).zip(cut).fold(
         div().flex().flex_col().gap(px(reply::BLOCK_GAP)),

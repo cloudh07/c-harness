@@ -222,7 +222,8 @@ impl SessionView {
         let note = if landing {
             Some(muted(
                 p,
-                "Landing. The agent is stopped first, then the runner commits and pushes.",
+                "Landing. The agent stops and any diff finishes first, then the runner commits \
+                 and pushes.",
             ))
         } else if driver.stopping() {
             Some(in_flight(p, SM, "Stopping the agent.").text_xs())
