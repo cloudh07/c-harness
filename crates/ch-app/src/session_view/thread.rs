@@ -174,7 +174,7 @@ impl SessionView {
             .children(row("log", panels::log(p, live.driver.log())))
     }
 
-    /// Shown in the thread when the agent is done and the review panel is closed, so the next
+    /// Shown in the thread when the agent is done and the inspector is closed, so the next
     /// step is never hidden.
     fn review_prompt(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;

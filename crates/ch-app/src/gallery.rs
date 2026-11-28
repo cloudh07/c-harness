@@ -86,7 +86,7 @@ const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
 
 const WIDTH: f32 = 1366.0;
 const HEIGHT: f32 = 768.0;
-/// As wide as the review panel, where a line that names work in flight wraps.
+/// A narrow column, where a line that names work in flight wraps.
 const NARROW: f32 = 288.0;
 /// The board's spacing for figures: across and down between figures, between a figure and its
 /// caption, and between the parts of an inline figure.

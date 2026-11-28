@@ -20,7 +20,8 @@ use gpui_kit::{
 
 use crate::assets::status_glyph;
 
-/// A ring that turns for as long as it is on screen. `size` is one of the sizes in
+/// A ring that turns for as long as it is on screen, or holds its first frame when motion is
+/// reduced (GPUI does that for every `with_animation`). `size` is one of the sizes in
 /// [`ch_ui::ring`] and `color` is the color of the text beside it.
 ///
 /// In a row that centers its items the ring sits in the middle. In a row whose text may wrap,

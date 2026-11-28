@@ -233,6 +233,9 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: a land the secret scan refused, or a change too large to scan, now says Land anyway
+  is in the inspector, where the button is. It used to send you to a review panel that the
+  board renamed.
 - `ch-app`: every notice is now a callout in plain sentences with no title, as the board writes
   them. An error says what happened, then what to do. A failure a person has to act on, a
   folder C-Harness left in place and settings still missing for a start show the amber warning

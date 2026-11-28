@@ -1,5 +1,5 @@
 //! The session screen: the prompt, the run as it streams in, the approvals the agent is holding,
-//! and the review panel that ends in a pull request.
+//! and the inspector that ends in a pull request.
 
 mod anchor;
 mod answers;

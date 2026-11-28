@@ -7,8 +7,8 @@ const TRANSIENT_HINT: &str = "The provider may accept it later. Send the prompt 
 const NEEDS_HUMAN_HINT: &str =
     "Check the provider key, the account or omp's cost cap, then send the prompt again.";
 const SECRETS_HINT: &str = "Remove them and land again. If each one is safe to publish, choose \
-     Land anyway in the review panel.";
-const TOO_LARGE_HINT: &str = "Make the change smaller, or choose Land anyway in the review panel \
+     Land anyway in the inspector.";
+const TOO_LARGE_HINT: &str = "Make the change smaller, or choose Land anyway in the inspector \
      to land it without a scan.";
 /// Shown under a run that ended with nothing in it, in a session that keeps checkpoints.
 pub const EMPTY_RUN_NOTE: &str =
@@ -191,6 +191,14 @@ mod tests {
             "{text}"
         );
         assert!(text.ends_with(TOO_LARGE_HINT), "{text}");
+    }
+
+    #[test]
+    fn the_land_anyway_hints_send_you_to_the_inspector_where_the_button_is() {
+        for hint in [SECRETS_HINT, TOO_LARGE_HINT] {
+            assert!(hint.contains("Land anyway in the inspector"), "{hint}");
+            assert!(!hint.contains("review panel"), "{hint}");
+        }
     }
 
     #[test]
