@@ -522,8 +522,23 @@ pub fn icon_button(
     sized_icon_button(p, id, glyph, label, tone, tokens::button::MEDIUM, enabled)
 }
 
-/// An icon-only button as wide as it is tall, at one of the [`tokens::button`] sizes.
+/// An icon-only button as wide as it is tall, at one of the [`tokens::button`] sizes, whose
+/// tooltip is its label.
 pub fn sized_icon_button(
+    p: Palette,
+    id: impl Into<ElementId>,
+    glyph: Icon,
+    label: &'static str,
+    tone: Tone,
+    size: ControlSize,
+    enabled: bool,
+) -> Button {
+    quiet_icon_button(p, id, glyph, label, tone, size, enabled).tooltip(tip(p, label))
+}
+
+/// [`sized_icon_button`] with no tooltip yet, for a button whose tooltip says more than its
+/// name. An element takes one tooltip, so the caller sets it once.
+pub fn quiet_icon_button(
     p: Palette,
     id: impl Into<ElementId>,
     glyph: Icon,
@@ -540,7 +555,6 @@ pub fn sized_icon_button(
         .rounded(px(size.radius))
         .border_1()
         .accessibility_label(label)
-        .tooltip(tip(p, label))
         .child(button_icon(p, glyph, ICON_SIZE, tone));
     paint(p, base, tone, enabled)
 }

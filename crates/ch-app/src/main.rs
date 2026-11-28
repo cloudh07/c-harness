@@ -49,7 +49,10 @@ use crate::settings::{Settings, ThemePref};
 use crate::settings_view::{ReopenSetup, SettingsSaved, SettingsView, ThemeChanged};
 use crate::widgets::sync_theme;
 
-gpui::actions!(shell, [NewSession, ShowSettings]);
+gpui::actions!(
+    shell,
+    [NewSession, ShowSettings, ToggleSidebar, ToggleInspector]
+);
 
 fn main() {
     application().with_assets(assets::Assets).run(|cx| {
@@ -58,6 +61,8 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new("secondary-n", NewSession, None),
             KeyBinding::new("secondary-,", ShowSettings, None),
+            KeyBinding::new("secondary-b", ToggleSidebar, None),
+            KeyBinding::new("secondary-i", ToggleInspector, None),
             KeyBinding::new("escape", StopRun, Some(session_view::KEY_CONTEXT)),
         ]);
         // The name notifications are shown under. On Windows the first notification of a run
@@ -138,6 +143,8 @@ struct Shell {
     first_run: Option<(Entity<FirstRunView>, Vec<Subscription>)>,
     /// Settings was opened from a setup step, so saving goes back to that step.
     back_to_setup: bool,
+    /// The sidebar is folded to its rail of icons.
+    rail: bool,
     /// Held by the whole window, so the shortcuts work while nothing inside it has focus.
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -226,6 +233,7 @@ impl Shell {
             settings,
             first_run,
             back_to_setup: false,
+            rail: false,
             focus,
             _subscriptions: subscriptions,
         }
@@ -335,6 +343,15 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|shell, _: &ShowSettings, _, cx| {
                 shell.show(Screen::Settings, cx);
+            }))
+            .on_action(cx.listener(|shell, _: &ToggleSidebar, _, cx| {
+                shell.toggle_sidebar(cx);
+            }))
+            .on_action(cx.listener(|shell, _: &ToggleInspector, _, cx| {
+                // Only the session screen has an inspector to open.
+                if shell.screen == Screen::Session {
+                    shell.session.update(cx, SessionView::toggle_inspector);
+                }
             }))
             .flex()
             .size_full()

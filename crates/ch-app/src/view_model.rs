@@ -26,7 +26,9 @@ pub use land::{
 pub use patch::{FileDiff, Line, LineKind, files as patch_files};
 pub use place::{Place, elide_middle, last_folder};
 pub use reply::{Block, Code, Tail, blocks, tail};
-pub use sidebar::{Group, SidebarRow, grouped, row_status, row_time, session_started_secs};
+pub use sidebar::{
+    Group, SidebarRow, group_of, grouped, row_status, row_time, session_started_secs,
+};
 pub use status::{SESSION_STATES, StatusMark, row_mark, status_color, status_mark, status_word};
 pub use tool_words::Action;
 pub use trace_summary::trace_summary;

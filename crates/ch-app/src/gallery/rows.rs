@@ -1,9 +1,11 @@
 //! The session row page: the board's ten row specimens, each a list of one on the shell tone
 //! where the rows live, then a list of the seven states that can be clicked, so the band can be
-//! watched gliding from the last row picked to the next.
+//! watched gliding from the last row picked to the next, then the seven folded into the
+//! sidebar's rail.
 
 use ch_core::SessionState;
 use ch_ui::Palette;
+use ch_ui::tokens::{height, layout};
 use gpui_kit::{
     AnyView, ClickEvent, Context, Div, IntoElement, ParentElement, Render, Stateful, Styled,
     Window, div, px, rgb,
@@ -11,6 +13,7 @@ use gpui_kit::{
 
 use super::{figure, side, specs};
 use crate::session_row::{Held, SessionList, SessionRow};
+use crate::view_model::{Group, group_of};
 use crate::widgets::eyebrow;
 
 /// The board's row specimen: 240 px wide, on the shell's tone with its 10 px corner and 4 px
@@ -18,6 +21,8 @@ use crate::widgets::eyebrow;
 const SPEC_WIDTH: f32 = 240.0;
 const SHELL_RADIUS: f32 = 10.0;
 const SHELL_PAD: f32 = 4.0;
+/// How far in from the rail's edge its 32 px rows stand, so they centre in it.
+const RAIL_INSET: f32 = (layout::RAIL - height::NAV_ROW) / 2.0;
 /// The project every specimen's second line names first.
 const PROJECT: &str = "c-harness";
 
@@ -157,6 +162,44 @@ pub(super) fn column(
         .child(specimens(p, reduce_motion))
         .child(eyebrow(p, "Selection, live"))
         .child(shell(p).child(live))
+        .child(eyebrow(p, "Folded to the rail"))
+        .child(rail(p, reduce_motion))
+}
+
+/// The seven state specimens' indices under the groups the sidebar puts them in, in its order.
+fn rail_groups() -> Vec<(Group, Vec<usize>)> {
+    Group::ALL
+        .into_iter()
+        .map(|group| {
+            let rows = (0usize..)
+                .zip(&SPECIMENS[..STATES])
+                .filter(|(_, specimen)| group_of(specimen.state) == group)
+                .map(|(i, _)| i)
+                .collect();
+            (group, rows)
+        })
+        .collect()
+}
+
+/// The seven states as the folded sidebar shows them: a hairline for each group and a mark for
+/// each row, with the words under the pointer. The first row is the selected one.
+fn rail(p: Palette, reduce_motion: bool) -> Div {
+    let list = rail_groups().into_iter().fold(
+        SessionList::new("rail-list", p, Some(0)).folded(),
+        |list, (group, rows)| {
+            let list = list.group(group.label(), rows.len());
+            rows.into_iter().fold(list, |list, i| {
+                list.row(SPECIMENS[i].row(("rail-row", i), p, reduce_motion))
+            })
+        },
+    );
+    div()
+        .w(px(layout::RAIL))
+        .py(px(SHELL_PAD))
+        .pl(px(RAIL_INSET))
+        .rounded(px(SHELL_RADIUS))
+        .bg(rgb(p.surface))
+        .child(div().w(px(height::NAV_ROW)).child(list))
 }
 
 /// The shell tone rows stand on.
@@ -216,9 +259,21 @@ impl Render for LiveList {
 
 #[cfg(test)]
 mod tests {
-    use super::{SPECIMENS, STATES, Specimen, subtitle};
+    use super::{RAIL_INSET, SPECIMENS, STATES, Specimen, rail_groups, subtitle};
     use crate::session_row::Held;
-    use crate::view_model::SESSION_STATES;
+    use crate::view_model::{Group, SESSION_STATES};
+
+    #[test]
+    fn the_rail_shows_each_state_once_under_the_sidebars_groups() {
+        let groups = rail_groups();
+        let order: Vec<Group> = groups.iter().map(|(group, _)| *group).collect();
+        assert_eq!(order, Group::ALL);
+        assert!(groups.iter().all(|(_, rows)| !rows.is_empty()));
+        let mut shown: Vec<usize> = groups.into_iter().flat_map(|(_, rows)| rows).collect();
+        shown.sort_unstable();
+        assert_eq!(shown, (0..STATES).collect::<Vec<_>>());
+        assert_eq!(RAIL_INSET, 8.0);
+    }
 
     #[test]
     fn the_specimens_are_the_boards_ten_in_its_order() {

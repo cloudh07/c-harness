@@ -354,6 +354,13 @@ impl SessionView {
         cx.notify();
     }
 
+    /// Mod+I: opens or closes the inspector, which only a live session has.
+    pub(crate) fn toggle_inspector(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Live(_)) {
+            self.toggle_review(cx);
+        }
+    }
+
     /// The runner's output ended while the session was still open.
     fn disconnected(&self) -> bool {
         let Phase::Live(live) = &self.phase else {

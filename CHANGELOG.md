@@ -229,6 +229,14 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: the sidebar folds to a 48 px rail. The panel button at the right of its header, or
+  Ctrl B (⌘ B on macOS), folds it and opens it again, and its edge moves on the smooth spring
+  (at once when motion is reduced). The rail keeps every part as an icon or a mark: New session
+  as a plus, each session as its mark with the group names as hairlines between them, and
+  Settings as the gear, with a dot while setup is unfinished. What no longer shows moves into
+  the tooltips: a session's title, state and time, and each button's name and key. Ctrl I
+  (⌘ I) opens and closes the inspector while a session is open. `--gallery-page=rows` shows the
+  seven states folded.
 - `ch-app`: the inspector as the board draws it, 340 px wide with three tabs: Changes, Checks
   and Checkpoints. Changes opens on the totals (`2 files changed`, `+26 −9`), then a card for
   each file with its counts and its hunks under the line each one starts on. Added and removed

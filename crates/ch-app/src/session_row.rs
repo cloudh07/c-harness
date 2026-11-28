@@ -3,7 +3,8 @@
 //! Hover is a flat fill that comes at once. A selected row has no fill of its own: the list draws
 //! one band behind its rows and moves it to the row picked, so the selection glides from the
 //! last row instead of jumping. Keyboard focus is a ring inside the row's edge, where the next
-//! row cannot cover it.
+//! row cannot cover it. Folded into the sidebar's rail, a row is its mark alone and a group is a
+//! hairline; the words move to the tooltip.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,6 +37,13 @@ const RING_DROP: f32 = 2.0;
 const GROUP_TOP: f32 = 12.0;
 const GROUP_BOTTOM: f32 = 4.0;
 const GROUP_HEIGHT: f32 = GROUP_TOP + tokens::text::CAPTION.line + GROUP_BOTTOM;
+/// A folded row's mark stands this far in from its left edge, so the 12 px ring centres in the
+/// 32 px row. The 11 px cells stand half a pixel left of centre, as they stand beside words.
+pub const FOLDED_LEFT: f32 = (tokens::height::NAV_ROW - ch_ui::ring::SM) / 2.0;
+/// A folded group is a hairline with this much space above and below it.
+const RULE_PAD: f32 = 4.0;
+const RULE: f32 = 1.0;
+const FOLDED_GROUP_HEIGHT: f32 = RULE_PAD + RULE + RULE_PAD;
 /// The band moves as a selection does elsewhere in the app; the board gives it no timing.
 const GLIDE: Spring = Spring::new(Duration::from_millis(tokens::motion::SNAPPY.response_ms))
     .with_damping(tokens::motion::SNAPPY.damping);
@@ -63,6 +71,7 @@ pub struct SessionRow {
     selected: bool,
     held: Option<Held>,
     reduce_motion: bool,
+    folded: bool,
     tooltip: Option<SharedString>,
     on_click: Option<OnClick>,
 }
@@ -85,6 +94,7 @@ impl SessionRow {
             selected: false,
             held: None,
             reduce_motion,
+            folded: false,
             tooltip: None,
             on_click: None,
         }
@@ -120,10 +130,6 @@ impl SessionRow {
     ) -> Self {
         self.on_click = Some(Box::new(handler));
         self
-    }
-
-    fn height(&self) -> f32 {
-        row_height(self.subtitle.is_some())
     }
 }
 
@@ -168,87 +174,129 @@ pub fn focus_inset(p: Palette) -> Vec<BoxShadow> {
     }]
 }
 
+/// What a folded row says under the pointer, since it shows only its mark: its title, its state
+/// and its time when it has one, then any note the row carries.
+fn rail_tip(title: &str, state: SessionState, meta: Option<&str>, note: Option<&str>) -> String {
+    let head = [title, status_word(state)]
+        .into_iter()
+        .chain(meta)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    match note {
+        Some(note) => format!("{head}. {note}"),
+        None => head,
+    }
+}
+
+/// Where a row's parts stand: folded, the mark alone in from the left edge; otherwise the mark,
+/// then the words, from the top on two lines and centred on one.
+fn arrange(row: Button, folded: bool, two_lines: bool) -> Button {
+    if folded {
+        return row.items_center().pl(px(FOLDED_LEFT));
+    }
+    let row = row.gap(px(GAP)).px(px(tokens::space::ROW_PADDING_X));
+    if two_lines {
+        row.items_start().pt(px(TWO_LINE_TOP))
+    } else {
+        row.items_center()
+    }
+}
+
+/// The title over the second line, each cut short with an ellipsis.
+fn words(title: SharedString, subtitle: Option<SharedString>, second: u32) -> Div {
+    let style = tokens::text::CAPTION;
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .child(div().truncate().child(title))
+        .children(subtitle.map(|subtitle| {
+            div()
+                .truncate()
+                .text_size(px(style.size))
+                .line_height(px(style.line))
+                .text_color(rgb(second))
+                .child(subtitle)
+        }))
+}
+
+/// The time at the row's right edge, in figures of equal width.
+fn meta_text(meta: SharedString, second: u32) -> Div {
+    div()
+        .flex_none()
+        .text_size(px(tokens::text::CAPTION.size))
+        .font_features(tabular())
+        .text_color(rgb(second))
+        .child(meta)
+}
+
 impl RenderOnce for SessionRow {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let p = self.palette;
-        let two_lines = self.subtitle.is_some();
-        let shown = row_mark(self.state);
-        let second = secondary(p, self.selected);
-        let mark_id = ElementId::NamedChild(Arc::new(self.id.clone()), "mark".into());
-        let label = format!("{}, {}", self.title, status_word(self.state));
+        let SessionRow {
+            id,
+            palette: p,
+            state,
+            title,
+            subtitle,
+            meta,
+            selected,
+            held,
+            reduce_motion,
+            folded,
+            tooltip,
+            on_click,
+        } = self;
+        let two_lines = subtitle.is_some() && !folded;
+        let shown = row_mark(state);
+        let second = secondary(p, selected);
+        let mark_id = ElementId::NamedChild(Arc::new(id.clone()), "mark".into());
+        let label = format!("{title}, {}", status_word(state));
+        let tooltip = if folded {
+            Some(rail_tip(&title, state, meta.as_deref(), tooltip.as_deref()).into())
+        } else {
+            tooltip
+        };
         // The 12 px ring runs a pixel past this 11 px slot, as the board draws it, so the words
         // stand where they stand beside the cells.
         let slot = div()
             .flex_none()
             .w(px(ROW.side()))
             .when(two_lines, |slot| slot.mt(px(mark_drop(shown))))
-            .child(lead(mark_id, p, shown, self.reduce_motion));
-        let body = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .child(div().truncate().child(self.title))
-            .children(self.subtitle.map(|subtitle| {
-                let style = tokens::text::CAPTION;
-                div()
-                    .truncate()
-                    .text_size(px(style.size))
-                    .line_height(px(style.line))
-                    .text_color(rgb(second))
-                    .child(subtitle)
-            }));
-        let meta = self.meta.map(|meta| {
-            div()
-                .flex_none()
-                .text_size(px(tokens::text::CAPTION.size))
-                .font_features(tabular())
-                .text_color(rgb(second))
-                .child(meta)
-        });
+            .child(lead(mark_id, p, shown, reduce_motion));
         let style = tokens::text::ROW;
-        let live = self.held.is_none();
-        Button::new(self.id)
+        let live = held.is_none();
+        let row = Button::new(id)
             .accessibility_label(label)
             .tab_stop(live)
             .w_full()
             .h(px(row_height(two_lines)))
             .flex_none()
             .justify_start()
-            .gap(px(GAP))
-            .px(px(tokens::space::ROW_PADDING_X))
             .rounded(px(tokens::radius::CONTROL))
             .text_size(px(style.size))
             .line_height(px(style.line))
-            .text_color(rgb(p.text))
-            .map(|row| {
-                if two_lines {
-                    row.items_start().pt(px(TWO_LINE_TOP))
-                } else {
-                    row.items_center()
-                }
-            })
-            .when_some(held_fill(p, self.selected, self.held), |row, fill| {
-                row.bg(rgb(fill))
-            })
-            .when(live && !self.selected, |row| {
+            .text_color(rgb(p.text));
+        arrange(row, folded, two_lines)
+            .when_some(held_fill(p, selected, held), |row, fill| row.bg(rgb(fill)))
+            .when(live && !selected, |row| {
                 row.hover(move |s| s.bg(rgb(p.hover)))
             })
             .when(live, |row| {
                 row.focus_visible(move |s| s.shadow(focus_inset(p)))
             })
-            .when(self.held == Some(Held::Focus), |row| {
-                row.shadow(focus_inset(p))
-            })
-            .when_some(self.tooltip.filter(|_| live), |row, text| {
+            .when(held == Some(Held::Focus), |row| row.shadow(focus_inset(p)))
+            .when_some(tooltip.filter(|_| live), |row, text| {
                 row.tooltip(tip(p, text))
             })
-            .when_some(self.on_click, |row, handler| {
+            .when_some(on_click, |row, handler| {
                 row.on_click(move |event, window, cx| handler(event, window, cx))
             })
             .child(slot)
-            .child(body)
-            .children(meta)
+            .when(!folded, |row| {
+                row.child(words(title, subtitle, second))
+                    .children(meta.map(|meta| meta_text(meta, second)))
+            })
     }
 }
 
@@ -260,10 +308,13 @@ enum Item {
 }
 
 impl Item {
-    fn height(&self) -> f32 {
+    /// How tall the item stands in a list, folded into the rail or not. A folded row is one line
+    /// tall whatever it carries, and a folded group is its hairline.
+    fn height(&self, folded: bool) -> f32 {
         match self {
+            Item::Group { .. } if folded => FOLDED_GROUP_HEIGHT,
             Item::Group { .. } => GROUP_HEIGHT,
-            Item::Row(row) => row.height(),
+            Item::Row(row) => row_height(row.subtitle.is_some() && !folded),
         }
     }
 }
@@ -278,6 +329,7 @@ pub struct SessionList {
     items: Vec<Item>,
     /// Counts rows only, not group names.
     selected: Option<usize>,
+    folded: bool,
 }
 
 impl SessionList {
@@ -287,7 +339,15 @@ impl SessionList {
             palette,
             items: Vec::new(),
             selected,
+            folded: false,
         }
+    }
+
+    /// Folds the list into the sidebar's rail: each row shows its mark alone, and each group is
+    /// a hairline.
+    pub fn folded(mut self) -> Self {
+        self.folded = true;
+        self
     }
 
     pub fn row(mut self, row: SessionRow) -> Self {
@@ -325,8 +385,9 @@ fn row_item(is_row: &[bool], selected: usize) -> Option<usize> {
 impl RenderOnce for SessionList {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
+        let folded = self.folded;
         let gap = tokens::space::ROW_GAP;
-        let heights: Vec<f32> = self.items.iter().map(Item::height).collect();
+        let heights: Vec<f32> = self.items.iter().map(|item| item.height(folded)).collect();
         let is_row: Vec<bool> = self
             .items
             .iter()
@@ -350,12 +411,14 @@ impl RenderOnce for SessionList {
         let selected = self.selected;
         let mut rows_seen = 0;
         let items = self.items.into_iter().map(|item| match item {
+            Item::Group { .. } if folded => group_rule(p).into_any_element(),
             Item::Group { label, count } => group_name(p, label, count).into_any_element(),
             Item::Row(row) => {
                 let this = rows_seen;
                 rows_seen += 1;
                 SessionRow {
                     selected: selected == Some(this),
+                    folded,
                     ..*row
                 }
                 .into_any_element()
@@ -391,6 +454,15 @@ fn group_name(p: Palette, label: SharedString, count: usize) -> Div {
         .child(div().font_features(tabular()).child(count.to_string()))
 }
 
+/// A group in the folded list: a hairline between the groups, where a name would not fit.
+fn group_rule(p: Palette) -> Div {
+    div()
+        .flex_none()
+        .h(px(FOLDED_GROUP_HEIGHT))
+        .py(px(RULE_PAD))
+        .child(div().w_full().h(px(RULE)).bg(rgb(p.border)))
+}
+
 /// The selected row's fill, drawn behind the rows.
 fn band(p: Palette, top: f32, height: f32) -> Div {
     div()
@@ -405,14 +477,61 @@ fn band(p: Palette, top: f32, height: f32) -> Div {
 
 #[cfg(test)]
 mod tests {
+    use ch_core::SessionState;
     use ch_ui::{DARK, LIGHT, tokens};
 
-    use super::{GROUP_HEIGHT, Held, band_top, held_fill, row_height, row_item, secondary};
+    use super::{
+        FOLDED_LEFT, GROUP_HEIGHT, Held, Item, SessionRow, band_top, held_fill, rail_tip,
+        row_height, row_item, secondary,
+    };
 
     #[test]
     fn a_second_line_makes_the_boards_two_line_row() {
         assert_eq!(row_height(true), 44.0);
         assert_eq!(row_height(false), 32.0);
+    }
+
+    #[test]
+    fn a_folded_row_is_one_line_tall_and_a_folded_group_a_hairline() {
+        let row = SessionRow::new("row", LIGHT, SessionState::Running, "Fix the parser", false)
+            .subtitle("crates/ch-core");
+        let row = Item::Row(Box::new(row));
+        assert_eq!(row.height(false), 44.0);
+        assert_eq!(row.height(true), 32.0);
+        let group = Item::Group {
+            label: "Running".into(),
+            count: 2,
+        };
+        assert_eq!(group.height(false), GROUP_HEIGHT);
+        // 4 above, the 1 px rule, 4 below.
+        assert_eq!(group.height(true), 9.0);
+    }
+
+    #[test]
+    fn a_folded_rows_ring_centres_in_the_rails_32_px_row() {
+        assert_eq!(FOLDED_LEFT, 10.0);
+    }
+
+    #[test]
+    fn a_folded_rows_tooltip_carries_the_words_it_no_longer_shows() {
+        assert_eq!(
+            rail_tip("Fix the parser", SessionState::Running, Some("2m"), None),
+            "Fix the parser · Running · 2m"
+        );
+        assert_eq!(
+            // The chip's word, as the row's spoken label has it, not the top bar's longer one.
+            rail_tip("Fix the parser", SessionState::NeedsYou, None, None),
+            "Fix the parser · Needs you"
+        );
+        assert_eq!(
+            rail_tip(
+                "Fix the parser",
+                SessionState::Failed,
+                Some("1h"),
+                Some("Resume later")
+            ),
+            "Fix the parser · Failed · 1h. Resume later"
+        );
     }
 
     #[test]

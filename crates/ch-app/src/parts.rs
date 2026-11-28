@@ -189,37 +189,47 @@ pub fn role_dot(color: u32) -> Div {
 /// Grey rows where a list will be, for a list whose shape is known before its content, such as
 /// the session list at start-up. It holds still.
 pub fn skeleton(p: Palette) -> Div {
-    SKELETON_BARS.into_iter().fold(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(SKELETON_ROW_GAP))
-            .py(px(SKELETON_PAD_Y))
-            .px(px(tokens::space::ROW_PADDING_X)),
-        |list, bar| {
-            list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(SKELETON_MARK_GAP))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(SKELETON_MARK))
-                            .rounded(px(SKELETON_MARK_RADIUS))
-                            .bg(rgb(p.active)),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(bar))
-                            .h(px(SKELETON_BAR))
-                            .rounded(px(tokens::radius::KEY))
-                            .bg(rgb(p.active)),
-                    ),
-            )
-        },
-    )
+    skeleton_column()
+        .px(px(tokens::space::ROW_PADDING_X))
+        .children(SKELETON_BARS.map(|bar| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(SKELETON_MARK_GAP))
+                .child(skeleton_mark(p))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(bar))
+                        .h(px(SKELETON_BAR))
+                        .rounded(px(tokens::radius::KEY))
+                        .bg(rgb(p.active)),
+                )
+        }))
+}
+
+/// [`skeleton`] folded into the sidebar's rail: the marks alone, `left` in from the edge, where
+/// the folded rows' marks will stand.
+pub fn rail_skeleton(p: Palette, left: f32) -> Div {
+    skeleton_column()
+        .pl(px(left))
+        .children(SKELETON_BARS.map(|_| skeleton_mark(p)))
+}
+
+fn skeleton_column() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(SKELETON_ROW_GAP))
+        .py(px(SKELETON_PAD_Y))
+}
+
+fn skeleton_mark(p: Palette) -> Div {
+    div()
+        .flex_none()
+        .size(px(SKELETON_MARK))
+        .rounded(px(SKELETON_MARK_RADIUS))
+        .bg(rgb(p.active))
 }
 
 /// The meter's words with `more` after a middle dot.

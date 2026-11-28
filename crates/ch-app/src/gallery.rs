@@ -21,7 +21,8 @@
 //! With `--gallery-page=colors` it shows the colour system, [`colors`]: the neutral ramp, the
 //! three hues, where each role may and may not appear, and the session states in one line.
 //! With `--gallery-page=rows` it shows the session row, [`rows`]: the board's row in every
-//! session state and every look, and a list that can be clicked to watch the selection glide.
+//! session state and every look, a list that can be clicked to watch the selection glide, and
+//! the states folded into the sidebar's rail.
 //! With `--gallery-page=lines` it shows the thread's lines, [`thread_lines`]: the checkpoint
 //! marker in each of its states and the tool row running, through, failed and open. With
 //! `--gallery-page=activity` it shows the activity line in each state the board draws and the
