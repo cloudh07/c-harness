@@ -10,6 +10,7 @@ mod follow;
 mod header;
 mod leftovers;
 mod marks;
+mod message;
 mod now;
 mod resume;
 mod review;
@@ -23,30 +24,28 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use ch_core::{ApprovalDecision, SessionState};
+use ch_ui::Palette;
 use ch_ui::tokens::layout;
-use ch_ui::{Palette, Status};
 use ch_vault::{SecretName, Vault};
 use gpui_kit::base::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, ClickEvent, Context, Div, Entity, EventEmitter,
-    InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription, Task, Window,
-    div, px,
+    AnyWindowHandle, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Subscription, Task, Window, div, px,
 };
 
-use crate::assets::Icon;
 use crate::composer_card;
 use crate::driver::{self, Driver};
 use crate::inspector::{self, TAB_LABELS, Tab};
 use crate::launch::{self, Launched, Resumed, Runner};
 use crate::ledger::Ledger;
 use crate::seg::{Picked, Segmented};
-use crate::settings::{self, Problem, Settings};
+use crate::settings::{self, Settings};
 use crate::view_model::{
     Place, SidebarRow, checklist, diff_totals, land_request, live_title, row_status, row_time,
     session_id, session_started_secs, session_title, transcript_file_name,
 };
-use crate::widgets::{Tone, banner, icon_button};
 use leftovers::Leftovers;
+use message::Message;
 
 const TICK: Duration = Duration::from_millis(50);
 /// The sidebar key of a session that failed to launch before it had an id.
@@ -120,7 +119,7 @@ pub struct SessionView {
     settings: Settings,
     phase: Phase,
     prompt: Entity<TextareaState>,
-    message: Option<Result<String, String>>,
+    message: Option<Message>,
     review_open: bool,
     /// The inspector's tabs, and the pane they picked.
     tabs: Entity<Segmented>,
@@ -138,34 +137,6 @@ pub struct SessionView {
 }
 
 impl EventEmitter<OpenSettings> for SessionView {}
-
-fn list(problems: &[Problem]) -> String {
-    problems
-        .iter()
-        .map(|p| p.message.as_str())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-const FINISH_SETTINGS: &str = "Finish Settings first.";
-
-fn finish_settings(problems: &[Problem]) -> String {
-    format!("{FINISH_SETTINGS} {}", list(problems))
-}
-
-/// The banner once Settings change. Only the one about Settings follows them: the others are
-/// about the session, such as a stop at the cost cap, and stay until dismissed.
-fn banner_after_settings(
-    banner: Option<Result<String, String>>,
-    problems: &[Problem],
-) -> Option<Result<String, String>> {
-    match banner {
-        Some(Err(text)) if text.starts_with(FINISH_SETTINGS) => {
-            (!problems.is_empty()).then(|| Err(finish_settings(problems)))
-        }
-        other => other,
-    }
-}
 
 pub(crate) fn is_working(state: SessionState) -> bool {
     matches!(
@@ -259,7 +230,7 @@ impl SessionView {
             self.leftovers = Leftovers::scanning(launch::leftovers(&settings));
         }
         self.settings = settings;
-        self.message = banner_after_settings(self.message.take(), &self.settings.problems());
+        self.message = Message::after_settings(self.message.take(), &self.settings.problems());
         cx.notify();
     }
 
@@ -433,7 +404,7 @@ impl SessionView {
                 if problems.is_empty() {
                     pumped || settled || caught_up.changed
                 } else {
-                    self.message = Some(Err(problems.join(" ")));
+                    self.message = Some(Message::Failed(problems.join(" ")));
                     true
                 }
             }
@@ -574,7 +545,7 @@ impl SessionView {
         }
         let problems = self.settings.problems();
         if !problems.is_empty() {
-            self.message = Some(Err(finish_settings(&problems)));
+            self.message = Some(Message::settings(&problems));
             return false;
         }
         let session = session_id(driver::epoch_ms());
@@ -607,7 +578,7 @@ impl SessionView {
                     let at = chrono::Local::now().format("%H:%M").to_string();
                     live.answers.answered(decision, at, spot);
                 }
-                Err(message) => self.message = Some(Err(message)),
+                Err(message) => self.message = Some(Message::Failed(message)),
             }
         }
         cx.notify();
@@ -620,8 +591,8 @@ impl SessionView {
             && live.driver.can_review()
             && !live.driver.verify(&command)
         {
-            self.message = Some(Err(
-                "The runner is gone, so the check did not run.".to_string()
+            self.message = Some(Message::Failed(
+                "The runner is gone, so the check did not run.".to_string(),
             ));
         }
         cx.notify();
@@ -632,7 +603,9 @@ impl SessionView {
             && live.driver.can_review()
             && !live.driver.diff()
         {
-            self.message = Some(Err("The runner is gone, so no diff came back.".to_string()));
+            self.message = Some(Message::Failed(
+                "The runner is gone, so no diff came back.".to_string(),
+            ));
         }
         cx.notify();
     }
@@ -643,8 +616,8 @@ impl SessionView {
             if live.driver.stop() {
                 live.stopped |= working;
             } else {
-                self.message = Some(Err(
-                    "The runner is gone, so there is nothing to stop.".to_string()
+                self.message = Some(Message::Failed(
+                    "The runner is gone, so there is nothing to stop.".to_string(),
                 ));
             }
         }
@@ -662,7 +635,7 @@ impl SessionView {
     }
 
     fn send_land(&mut self, acknowledged_tree: Option<String>, cx: &mut Context<Self>) {
-        self.message = self.try_land(acknowledged_tree).err().map(Err);
+        self.message = self.try_land(acknowledged_tree).err().map(Message::Failed);
         cx.notify();
     }
 
@@ -709,7 +682,8 @@ impl SessionView {
 
     fn export(&mut self, cx: &mut Context<Self>) {
         if let Phase::Live(live) = &self.phase {
-            self.message = Some(write_transcript(&live.session, &live.driver.transcript()));
+            let written = write_transcript(&live.session, &live.driver.transcript());
+            self.message = Some(written.map_or_else(Message::Failed, Message::Done));
         }
         cx.notify();
     }
@@ -727,30 +701,8 @@ impl SessionView {
                 runner.retire(landed);
             }
         }
-        self.message = problem.map(Err);
+        self.message = problem.map(Message::Failed);
         cx.notify();
-    }
-
-    /// The result of the last action, with a button to put it away.
-    fn message_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let p = self.palette;
-        let shown = match self.message.clone()? {
-            Ok(text) => banner(p, p.status(Status::Done), "Done", text),
-            Err(text) => banner(p, p.status(Status::Error), "Something needs fixing", text),
-        };
-        Some(
-            div()
-                .relative()
-                .child(shown.pr_10())
-                .child(div().absolute().top_2().right_2().child(
-                    icon_button(p, "dismiss", Icon::X, "Dismiss", Tone::Ghost, true).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.message = None;
-                            cx.notify();
-                        }),
-                    ),
-                )),
-        )
     }
 }
 
@@ -788,7 +740,7 @@ impl Render for SessionView {
                     .gap_2()
                     .px(px(CONTENT_GUTTER))
                     .pb_4()
-                    .children(self.message_banner(cx))
+                    .children(self.message_callout(cx))
                     .child(self.composer(window, cx)),
             );
         div()
@@ -806,41 +758,6 @@ impl Render for SessionView {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn problem_lists_read_as_sentences() {
-        let problems = Settings::default().problems();
-        assert!(!problems.is_empty(), "{problems:?}");
-        let text = list(&problems);
-        assert!(text.contains("repository"), "{text}");
-    }
-
-    #[test]
-    fn saving_settings_keeps_a_banner_about_the_session() {
-        let capped = Some(Err("Stopped at your cost cap of $0.29.".to_string()));
-        assert_eq!(banner_after_settings(capped.clone(), &[]), capped);
-        let saved = Some(Ok("Saved the transcript.".to_string()));
-        assert_eq!(banner_after_settings(saved.clone(), &[]), saved);
-        assert_eq!(banner_after_settings(None, &[]), None);
-    }
-
-    #[test]
-    fn the_settings_banner_follows_settings() {
-        let problems = Settings {
-            runner: String::new(),
-            ..Settings::default()
-        }
-        .problems();
-        assert!(problems.len() > 1, "{problems:?}");
-        let shown = Some(Err(finish_settings(&problems)));
-        assert_eq!(banner_after_settings(shown.clone(), &[]), None, "all fixed");
-        let left = &problems[..1];
-        assert_eq!(
-            banner_after_settings(shown, left),
-            Some(Err(finish_settings(left))),
-            "one left"
-        );
-    }
 
     #[test]
     fn a_working_agent_has_to_stop_before_a_new_session() {

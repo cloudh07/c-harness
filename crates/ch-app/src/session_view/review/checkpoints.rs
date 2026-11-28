@@ -9,6 +9,7 @@ use super::{ROW_ICON, pane};
 use crate::assets::{Icon, icon};
 use crate::driver;
 use crate::ring::in_flight;
+use crate::session_view::message::Message;
 use crate::session_view::{Live, Phase, SessionView};
 use crate::view_model::age_label;
 use crate::widgets::{Tone, button, icon_button, muted};
@@ -133,8 +134,8 @@ impl SessionView {
             if live.driver.restore(turn) {
                 live.restoring_to = Some(turn);
             } else {
-                self.message = Some(Err(
-                    "The runner is gone, so nothing was restored.".to_string()
+                self.message = Some(Message::Failed(
+                    "The runner is gone, so nothing was restored.".to_string(),
                 ));
             }
         }
@@ -147,7 +148,9 @@ impl SessionView {
         {
             let from = previous_turn(live.driver.session().checkpoints(), turn);
             if !live.driver.diff_range(from, Some(turn)) {
-                self.message = Some(Err("The runner is gone, so no diff came back.".to_string()));
+                self.message = Some(Message::Failed(
+                    "The runner is gone, so no diff came back.".to_string(),
+                ));
             }
         }
         cx.notify();

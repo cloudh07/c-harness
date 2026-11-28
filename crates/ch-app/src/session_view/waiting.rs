@@ -4,6 +4,7 @@
 use ch_core::SessionState;
 use gpui_kit::{Context, SystemNotification};
 
+use super::message::Message;
 use super::{Phase, SessionView};
 
 /// The new waiting value when `state` crosses into or out of needing an answer.
@@ -50,7 +51,7 @@ impl SessionView {
             None => Ok(false),
         };
         if let Err(e) = saved {
-            self.message = Some(Err(format!(
+            self.message = Some(Message::Failed(format!(
                 "Could not note on the session record that it is waiting, so a restart will not \
                  say so: {e}"
             )));

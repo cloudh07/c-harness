@@ -11,8 +11,10 @@ use gpui_kit::{ClickEvent, Context, Div, FontWeight, ParentElement, Styled, div,
 
 use super::SessionView;
 use super::resume::can_resume;
-use crate::view_model::{SidebarRow, age_label, last_folder, row_time};
-use crate::widgets::{Face, Run, Tone, banner, busy_button, button, card, eyebrow, muted};
+use crate::view_model::{SidebarRow, age_label, explained, last_folder, row_time};
+use crate::widgets::{
+    Callout, Face, Run, Tone, busy_button, button, callout, card, eyebrow, muted,
+};
 use crate::{driver, launch};
 
 type Discarding = Receiver<Result<Option<PathBuf>, String>>;
@@ -276,21 +278,19 @@ impl SessionView {
         let p = self.palette;
         let state = &self.leftovers;
         let error = state.scan_error.as_ref().map(|message| {
-            banner(
+            callout(
                 p,
-                p.status(Status::Error),
-                "Could not look for earlier sessions",
-                message.clone(),
+                Callout::Error,
+                explained("Could not look for earlier sessions", message),
             )
         });
         let kept = state.kept_folder.as_ref().map(|folder| {
-            banner(
+            callout(
                 p,
-                p.status(Status::NeedsYou),
-                "A folder was left in place",
+                Callout::Warning,
                 format!(
-                    "Git no longer listed {} as a worktree, so C-Harness did not delete it. \
-                     Delete it yourself if you do not need it.",
+                    "Git no longer listed {} as a worktree, so C-Harness left the folder in \
+                     place. Delete it yourself if you do not need it.",
                     folder.display()
                 ),
             )

@@ -9,17 +9,20 @@ use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
 use super::follow::Follow;
 use super::marks::{self, Marker};
+use super::message::finish_settings;
 use super::turn::{self, Turn};
-use super::{Live, OpenSettings, Phase, SessionView, list, now};
+use super::{Live, OpenSettings, Phase, SessionView, now};
 use crate::assets::{Icon, icon};
 use crate::panels;
 use crate::reply_rows::{End, SHOWN_CHARS, prompt_bubble};
 use crate::ring::in_flight;
 use crate::thread_rows::{empty_thread, restoring_marker, settled};
-use crate::view_model::EMPTY_RUN_NOTE;
-use crate::widgets::{Tone, banner, button, card, muted};
+use crate::view_model::{EMPTY_RUN_NOTE, stopped};
+use crate::widgets::{Callout, Tone, button, callout, card, muted};
 
 const INLINE_ICON: f32 = 14.0;
+const DISCONNECTED: &str = "The runner disconnected, so nothing more will arrive. Work that has \
+     not landed stays in its worktree. Start a new session to keep going.";
 
 impl SessionView {
     pub(super) fn body(&self, cx: &mut Context<Self>) -> Div {
@@ -41,12 +44,7 @@ impl SessionView {
                 .flex_col()
                 .gap_4()
                 .child(prompt_bubble("failed-prompt", p, prompt.clone()))
-                .child(banner(
-                    p,
-                    p.status(Status::Error),
-                    "The session could not start",
-                    message.clone(),
-                ))
+                .child(callout(p, Callout::Error, launch_failed(message)))
                 .child(
                     div()
                         .flex()
@@ -78,11 +76,10 @@ impl SessionView {
                 .flex_col()
                 .items_start()
                 .gap_2()
-                .child(div().w_full().child(banner(
+                .child(div().w_full().child(callout(
                     p,
-                    p.status(Status::NeedsYou),
-                    "Finish Settings first",
-                    list(&problems),
+                    Callout::Warning,
+                    finish_settings(&problems),
                 )))
                 .child(
                     button(p, "open-settings", "Open Settings", Tone::Primary, true)
@@ -163,15 +160,8 @@ impl SessionView {
             ))
             .children(row(
                 "disconnected",
-                self.disconnected().then(|| {
-                    banner(
-                        p,
-                        p.status(Status::NearCap),
-                        "The runner disconnected",
-                        "Its output ended, so nothing more will arrive. Work that has not \
-                         landed stays in its worktree. Start a new session to keep going.",
-                    )
-                }),
+                self.disconnected()
+                    .then(|| callout(p, Callout::Warning, DISCONNECTED)),
             ))
             .children(row(
                 "review-prompt",
@@ -278,8 +268,17 @@ fn restore_at_foot(live: &Live) -> Option<u32> {
     (!drawn).then_some(number)
 }
 
+/// What the callout under a prompt that could not start says: that it failed, then why.
+fn launch_failed(message: &str) -> String {
+    let why = message.trim();
+    if why.is_empty() {
+        return "The session could not start.".to_string();
+    }
+    format!("The session could not start. {}", stopped(why))
+}
+
 /// What the core said when the working tree last went back to a checkpoint. The thread draws it
-/// as a settled line rather than a banner.
+/// as a settled line rather than a callout.
 fn restored(notices: &[Notice]) -> Option<String> {
     notices
         .iter()
@@ -287,7 +286,7 @@ fn restored(notices: &[Notice]) -> Option<String> {
         .map(|n| n.message.clone())
 }
 
-/// The notices the thread still draws as banners: all but the restore's.
+/// The notices the thread draws as callouts: all but the restore's.
 fn other_notices(notices: &[Notice]) -> Vec<Notice> {
     notices
         .iter()
@@ -347,7 +346,20 @@ mod tests {
     }
 
     #[test]
-    fn the_restore_notice_becomes_the_restored_line_and_the_rest_stay_banners() {
+    fn a_launch_failure_says_it_could_not_start_then_why() {
+        assert_eq!(
+            launch_failed("omp was not found on PATH"),
+            "The session could not start. omp was not found on PATH."
+        );
+        assert_eq!(
+            launch_failed("The runner exited.\n"),
+            "The session could not start. The runner exited."
+        );
+        assert_eq!(launch_failed(" "), "The session could not start.");
+    }
+
+    #[test]
+    fn the_restore_notice_becomes_the_restored_line_and_the_rest_stay_callouts() {
         let config = notice("omp_config", "The repository carries its own omp config.");
         let back = notice(RESTORE_NOTICE, "The working tree is back at checkpoint 2.");
         let notices = [config.clone(), back];

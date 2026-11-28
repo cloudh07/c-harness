@@ -1,7 +1,7 @@
 //! Small styled pieces shared by the views, so every screen uses the same palette rules.
 
 use ch_ui::tokens::{self, ControlSize};
-use ch_ui::{Palette, Shadow, Status};
+use ch_ui::{Palette, Shadow};
 use gpui_kit::base::{Button, ColorTokens, Theme, ThemeAppearance};
 use gpui_kit::{
     AnyElement, AnyView, App, AppContext, BoxShadow, Context, Div, ElementId, FontWeight, Hsla,
@@ -657,21 +657,6 @@ impl Callout {
     /// The three kinds, in the board's order.
     pub const ALL: [Callout; 3] = [Callout::Note, Callout::Warning, Callout::Error];
 
-    /// Reads the kind from the color a caller passes, so the screens keep their calls. Red is an
-    /// error, amber and the near-cap color are a warning, and any other color is a note.
-    fn from_color(p: Palette, color: u32) -> Self {
-        if color == p.danger || color == p.status(Status::Error) {
-            Callout::Error
-        } else if color == p.signal
-            || color == p.status(Status::NeedsYou)
-            || color == p.status(Status::NearCap)
-        {
-            Callout::Warning
-        } else {
-            Callout::Note
-        }
-    }
-
     fn icon(self, p: Palette) -> (Icon, u32) {
         match self {
             Callout::Note => (Icon::Info, p.text_muted),
@@ -681,9 +666,9 @@ impl Callout {
     }
 }
 
-/// The frame every callout shares: the surface color, the kind's icon on the first line, and the
-/// text in the text color after it.
-fn callout_frame(p: Palette, kind: Callout) -> Div {
+/// A callout as the board writes one: plain sentences, no title. An error says what happened,
+/// then what to do. The kind's icon sits on the first line; the words stay in the text color.
+pub fn callout(p: Palette, kind: Callout, text: impl Into<SharedString>) -> Div {
     let (glyph, tint) = kind.icon(p);
     let ui = tokens::text::UI;
     div()
@@ -698,30 +683,7 @@ fn callout_frame(p: Palette, kind: Callout) -> Div {
         .text_size(px(ui.size))
         .line_height(px(ui.line))
         .child(icon(glyph, px(ICON_SIZE), tint).mt(px(CALLOUT_ICON_TOP)))
-}
-
-/// A callout as the board writes one: plain sentences, no title. An error says what happened,
-/// then what to do.
-pub fn callout(p: Palette, kind: Callout, text: impl Into<SharedString>) -> Div {
-    callout_frame(p, kind).child(div().min_w_0().child(text.into()))
-}
-
-/// A callout with a title over its body, for the screens that still name the notice. `color`
-/// picks the kind; the text stays in the text color.
-pub fn banner(
-    p: Palette,
-    color: u32,
-    title: impl Into<SharedString>,
-    body: impl Into<SharedString>,
-) -> Div {
-    callout_frame(p, Callout::from_color(p, color)).child(
-        div()
-            .flex()
-            .flex_col()
-            .min_w_0()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title.into()))
-            .child(div().child(body.into())),
-    )
+        .child(div().min_w_0().child(text.into()))
 }
 
 /// A card that groups one part of a session: checks, the diff, the landing.
@@ -758,27 +720,6 @@ pub fn mono_block(
 mod tests {
     use super::*;
     use ch_ui::{DARK, LIGHT};
-
-    #[test]
-    fn a_callout_takes_its_kind_from_the_color_it_is_given() {
-        for p in [LIGHT, DARK] {
-            assert_eq!(Callout::from_color(p, p.danger), Callout::Error);
-            assert_eq!(
-                Callout::from_color(p, p.status(Status::Error)),
-                Callout::Error
-            );
-            assert_eq!(Callout::from_color(p, p.signal), Callout::Warning);
-            assert_eq!(
-                Callout::from_color(p, p.status(Status::NearCap)),
-                Callout::Warning
-            );
-            assert_eq!(
-                Callout::from_color(p, p.status(Status::Done)),
-                Callout::Note
-            );
-            assert_eq!(Callout::from_color(p, p.accent), Callout::Note);
-        }
-    }
 
     #[test]
     fn only_warnings_and_errors_color_their_icon() {

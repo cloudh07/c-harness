@@ -42,15 +42,7 @@ pub fn secret_rows(scan: &SecretScan, shown: usize) -> (Vec<SecretRow>, usize) {
     (rows, hidden)
 }
 
-/// A failure banner: what happened, the error or what to do next, and a hint when both are needed.
-#[derive(Debug, PartialEq, Eq)]
-pub struct FailureText {
-    pub title: String,
-    pub body: String,
-    pub hint: Option<&'static str>,
-}
-
-/// The words a banner uses for a runner stage. Most stage names already read as words.
+/// The words a callout uses for a runner stage. Most stage names already read as words.
 fn stage_label(stage: &str) -> &str {
     match stage {
         "repo" => "the repository check",
@@ -58,38 +50,77 @@ fn stage_label(stage: &str) -> &str {
     }
 }
 
-pub fn failure_text(failure: &Failure) -> FailureText {
+/// `text` ending in a full stop, unless it already ends a sentence.
+pub fn stopped(text: &str) -> String {
+    if text.ends_with(['.', '!', '?']) {
+        text.to_owned()
+    } else {
+        format!("{text}.")
+    }
+}
+
+/// `text` as a sentence of its own: capitalised and stopped. Empty stays empty.
+fn sentence(text: &str) -> String {
+    let text = text.trim();
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => stopped(&first.to_uppercase().chain(chars).collect::<String>()),
+        None => String::new(),
+    }
+}
+
+/// What happened, then the error that says how: "Failed during land: the push was refused."
+pub fn explained(lead: &str, message: &str) -> String {
+    let message = message.trim();
+    if message.is_empty() {
+        format!("{lead}.")
+    } else {
+        format!("{lead}: {}", stopped(message))
+    }
+}
+
+/// Sentences run together, skipping any that are empty.
+fn say(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The callout for a failure, as plain sentences: what happened, then what to do.
+pub fn failure_text(failure: &Failure) -> String {
     let stage = stage_label(&failure.stage);
-    let (title, body, hint) = match failure.kind {
-        FailureKind::Transient => (
-            format!("Gave up: {}", failure.message),
-            TRANSIENT_HINT.to_owned(),
-            None,
-        ),
+    let message = failure.message.as_str();
+    match failure.kind {
+        FailureKind::Transient => say(&[&explained("Gave up", message), TRANSIENT_HINT]),
         FailureKind::NeedsHuman => match &failure.secret_scan {
-            Some(scan) if scan.too_large => (
-                "Too large to scan for secrets".to_owned(),
-                failure.message.clone(),
-                Some(TOO_LARGE_HINT),
-            ),
-            Some(_) => (
-                "Possible secrets in this change".to_owned(),
-                failure.message.clone(),
-                Some(SECRETS_HINT),
-            ),
-            None => (
-                format!("Action needed during {stage}"),
-                failure.message.clone(),
-                Some(NEEDS_HUMAN_HINT),
-            ),
+            Some(scan) if scan.too_large => say(&[
+                "Too large to scan for secrets.",
+                &sentence(message),
+                TOO_LARGE_HINT,
+            ]),
+            Some(_) => say(&[
+                "Possible secrets in this change.",
+                &sentence(message),
+                SECRETS_HINT,
+            ]),
+            None => say(&[
+                &explained(&format!("Action needed during {stage}"), message),
+                NEEDS_HUMAN_HINT,
+            ]),
         },
-        FailureKind::Permanent => (
-            format!("Failed during {stage}"),
-            failure.message.clone(),
-            None,
-        ),
-    };
-    FailureText { title, body, hint }
+        FailureKind::Permanent => explained(&format!("Failed during {stage}"), message),
+    }
+}
+
+/// The callout for something the runner could not do that did not end the run.
+pub fn warning_text(warning: &Failure) -> String {
+    explained(
+        &format!("Could not {}", stage_label(&warning.stage)),
+        &warning.message,
+    )
 }
 
 #[cfg(test)]
@@ -143,16 +174,23 @@ mod tests {
             false,
         );
         let text = failure_text(&refused_land(found));
-        assert_eq!(text.title, "Possible secrets in this change");
-        assert!(text.body.contains("a.ts:3"), "{}", text.body);
-        assert_eq!(text.hint, Some(SECRETS_HINT));
+        assert!(
+            text.starts_with("Possible secrets in this change. Nothing was landed: "),
+            "{text}"
+        );
+        assert!(text.contains("a.ts:3"), "{text}");
+        assert!(text.ends_with(SECRETS_HINT), "{text}");
+        assert!(!text.contains(NEEDS_HUMAN_HINT), "{text}");
     }
 
     #[test]
     fn a_change_too_large_to_scan_says_so_and_how_to_land_it() {
         let text = failure_text(&refused_land(scan(Vec::new(), 0, true)));
-        assert_eq!(text.title, "Too large to scan for secrets");
-        assert_eq!(text.hint, Some(TOO_LARGE_HINT));
+        assert!(
+            text.starts_with("Too large to scan for secrets. "),
+            "{text}"
+        );
+        assert!(text.ends_with(TOO_LARGE_HINT), "{text}");
     }
 
     #[test]
@@ -186,38 +224,30 @@ mod tests {
 
     #[test]
     fn a_transient_failure_says_it_gave_up_and_that_later_may_work() {
-        let text = failure_text(&failure(FailureKind::Transient));
-        assert_eq!(text.title, "Gave up: 529 overloaded");
         assert_eq!(
-            text.body, TRANSIENT_HINT,
-            "the error is in the title already"
+            failure_text(&failure(FailureKind::Transient)),
+            format!("Gave up: 529 overloaded. {TRANSIENT_HINT}")
         );
-        assert_eq!(text.hint, None);
     }
 
     #[test]
     fn a_failure_that_needs_a_person_says_what_to_check() {
-        let text = failure_text(&failure(FailureKind::NeedsHuman));
-        assert_eq!(text.title, "Action needed during prompt");
-        assert_eq!(text.body, "529 overloaded");
-        assert_eq!(text.hint, Some(NEEDS_HUMAN_HINT));
-    }
-
-    #[test]
-    fn a_permanent_failure_offers_no_retry() {
-        let text = failure_text(&failure(FailureKind::Permanent));
         assert_eq!(
-            text,
-            FailureText {
-                title: "Failed during prompt".into(),
-                body: "529 overloaded".into(),
-                hint: None,
-            }
+            failure_text(&failure(FailureKind::NeedsHuman)),
+            format!("Action needed during prompt: 529 overloaded. {NEEDS_HUMAN_HINT}")
         );
     }
 
     #[test]
-    fn a_failed_repository_check_is_named_in_words() {
+    fn a_permanent_failure_offers_no_retry() {
+        assert_eq!(
+            failure_text(&failure(FailureKind::Permanent)),
+            "Failed during prompt: 529 overloaded."
+        );
+    }
+
+    #[test]
+    fn a_failed_repository_check_is_named_in_words_and_stopped_once() {
         let repo = Failure {
             stage: "repo".into(),
             kind: FailureKind::Permanent,
@@ -225,8 +255,40 @@ mod tests {
             secret_scan: None,
         };
         assert_eq!(
-            failure_text(&repo).title,
-            "Failed during the repository check"
+            failure_text(&repo),
+            "Failed during the repository check: git rev-parse HEAD did not finish within 30 \
+             seconds."
+        );
+    }
+
+    #[test]
+    fn a_failure_with_no_message_still_reads_as_sentences() {
+        let silent = Failure {
+            message: "  ".into(),
+            ..failure(FailureKind::Permanent)
+        };
+        assert_eq!(failure_text(&silent), "Failed during prompt.");
+        let refused = Failure {
+            message: String::new(),
+            ..refused_land(scan(Vec::new(), 0, false))
+        };
+        assert_eq!(
+            failure_text(&refused),
+            format!("Possible secrets in this change. {SECRETS_HINT}")
+        );
+    }
+
+    #[test]
+    fn a_warning_says_what_could_not_be_done() {
+        let warning = Failure {
+            stage: "diff".into(),
+            kind: FailureKind::Transient,
+            message: "git diff timed out".into(),
+            secret_scan: None,
+        };
+        assert_eq!(
+            warning_text(&warning),
+            "Could not diff: git diff timed out."
         );
     }
 }

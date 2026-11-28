@@ -7,9 +7,9 @@ use gpui_kit::{App, ClickEvent, Div, FontWeight, ParentElement, Styled, Window, 
 
 use crate::view_model::{
     check_outcome, check_passed, failure_text, first_chars, last_chars, pr_link_allowed,
-    turn_diff_title,
+    turn_diff_title, warning_text,
 };
-use crate::widgets::{MONO, Tone, banner, button, card, mono_block, muted};
+use crate::widgets::{Callout, MONO, Tone, button, callout, card, mono_block, muted};
 
 /// Enough to read a diff or a long check log in the app; the full text stays in the worktree.
 pub const SHOWN_CHARS: usize = 20_000;
@@ -23,14 +23,21 @@ fn title(text: impl Into<gpui_kit::SharedString>) -> Div {
         .child(text.into())
 }
 
+/// The kind of callout a failure is drawn as: one a person can fix is a warning, the rest errors.
+fn failure_kind(kind: FailureKind) -> Callout {
+    match kind {
+        FailureKind::NeedsHuman => Callout::Warning,
+        FailureKind::Transient | FailureKind::Permanent => Callout::Error,
+    }
+}
+
 pub fn failure(p: Palette, failure: Option<&Failure>) -> Option<Div> {
     let failure = failure?;
-    let color = match failure.kind {
-        FailureKind::NeedsHuman => p.status(Status::NeedsYou),
-        FailureKind::Transient | FailureKind::Permanent => p.status(Status::Error),
-    };
-    let text = failure_text(failure);
-    Some(banner(p, color, text.title, text.body).children(text.hint.map(|hint| muted(p, hint))))
+    Some(callout(
+        p,
+        failure_kind(failure.kind),
+        failure_text(failure),
+    ))
 }
 
 pub fn warnings(p: Palette, warnings: &[Failure]) -> Option<Div> {
@@ -38,21 +45,16 @@ pub fn warnings(p: Palette, warnings: &[Failure]) -> Option<Div> {
         return None;
     }
     Some(
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .children(warnings.iter().map(|w| {
-                banner(
-                    p,
-                    p.status(Status::NearCap),
-                    format!("Could not {}", w.stage),
-                    w.message.clone(),
-                )
-            })),
+        div().flex().flex_col().gap_2().children(
+            warnings
+                .iter()
+                .map(|w| callout(p, Callout::Warning, warning_text(w))),
+        ),
     )
 }
 
+/// Notes the core leaves for the person. Their kind is an id for the code, so only the words
+/// are shown.
 pub fn notices(p: Palette, notices: &[Notice]) -> Option<Div> {
     if notices.is_empty() {
         return None;
@@ -61,7 +63,7 @@ pub fn notices(p: Palette, notices: &[Notice]) -> Option<Div> {
         div().flex().flex_col().gap_2().children(
             notices
                 .iter()
-                .map(|n| banner(p, p.accent, n.kind.clone(), n.message.clone())),
+                .map(|n| callout(p, Callout::Note, n.message.clone())),
         ),
     )
 }

@@ -15,8 +15,8 @@ use gpui_kit::{
 use crate::assets::{Icon, provider_logo};
 use crate::seg::{Picked, Segmented};
 use crate::settings::{self, ApprovalMode, Location, Settings, ThemePref};
-use crate::view_model::{cap_text, parse_cap, parse_port};
-use crate::widgets::{Tone, banner, button, field, icon_text_button, muted, section};
+use crate::view_model::{cap_text, explained, parse_cap, parse_port, stopped};
+use crate::widgets::{Callout, Tone, button, callout, field, icon_text_button, muted, section};
 
 mod detect;
 use detect::Detect;
@@ -574,19 +574,17 @@ impl SettingsView {
             .flex_col()
             .gap_2()
             .when(!start.is_empty(), |d| {
-                d.child(banner(
+                d.child(callout(
                     p,
-                    p.status(Status::NeedsYou),
-                    "Before a session can start",
-                    start.join("\n"),
+                    Callout::Warning,
+                    still_needed("A session cannot start yet.", &start),
                 ))
             })
             .when(!land.is_empty(), |d| {
-                d.child(banner(
+                d.child(callout(
                     p,
-                    p.status(Status::Idle),
-                    "Before a session can land",
-                    land.join("\n"),
+                    Callout::Note,
+                    still_needed("A session cannot land yet.", &land),
                 ))
             })
     }
@@ -771,11 +769,13 @@ impl Render for SettingsView {
             .child(self.title_row(cx))
             .child(muted(p, path))
             .children(self.load_error.as_ref().map(|err| {
-                banner(
+                callout(
                     p,
-                    p.status(Status::Error),
-                    "Your settings file could not be read",
-                    format!("{err}. Saving will replace it."),
+                    Callout::Error,
+                    format!(
+                        "{} Saving will replace it.",
+                        explained("Your settings file could not be read", err)
+                    ),
                 )
             }))
             .child(section("Where sessions run"))
@@ -824,9 +824,39 @@ impl Render for SettingsView {
     }
 }
 
+/// What a callout about missing settings says: what cannot happen yet, then each thing to fix.
+fn still_needed(lead: &str, problems: &[String]) -> String {
+    let fixes = problems
+        .iter()
+        .map(|problem| problem.trim())
+        .filter(|problem| !problem.is_empty())
+        .map(stopped);
+    std::iter::once(lead.to_owned())
+        .chain(fixes)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_settings_read_as_one_run_of_sentences() {
+        let problems = [
+            "Enter an SSH host.".to_owned(),
+            "expected value at line 1 column 1".to_owned(),
+            " ".to_owned(),
+        ];
+        assert_eq!(
+            still_needed("A session cannot start yet.", &problems),
+            "A session cannot start yet. Enter an SSH host. expected value at line 1 column 1."
+        );
+        assert_eq!(
+            still_needed("A session cannot land yet.", &[]),
+            "A session cannot land yet."
+        );
+    }
 
     #[test]
     fn an_unknown_provider_cannot_name_a_secret() {

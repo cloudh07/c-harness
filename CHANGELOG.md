@@ -233,6 +233,12 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: every notice is now a callout in plain sentences with no title, as the board writes
+  them. An error says what happened, then what to do. A failure a person has to act on, a
+  folder C-Harness left in place and settings still missing for a start show the amber warning
+  icon; other notes keep the muted one. A notice from the runner no longer shows its raw kind
+  as a title. The "Finish Settings first" message is known by its kind, not by its first words,
+  so a failure that starts the same way is never taken for it.
 - `ch-app`: the sidebar folds to a 48 px rail. The panel button at the right of its header, or
   Ctrl B (⌘ B on macOS), folds it and opens it again, and its edge moves on the smooth spring
   (at once when motion is reduced). The rail keeps every part as an icon or a mark: New session

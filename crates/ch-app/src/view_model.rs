@@ -17,7 +17,7 @@ mod tool_words;
 mod trace_summary;
 pub use activity::{Now, Signals, now};
 pub use cost::{cap_hint, cap_stopped, cap_text, cost_label, parse_cap};
-pub use failure::{EMPTY_RUN_NOTE, failure_text, secret_rows};
+pub use failure::{EMPTY_RUN_NOTE, explained, failure_text, secret_rows, stopped, warning_text};
 pub use labels::{ContextLine, age_label, context_line, live_title};
 pub use land::{
     Checklist, LAND_STAGE, LandItem, Mark, REFRESH_DIFF, SHOW_DIFF, checklist, land_request,
