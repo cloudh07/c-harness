@@ -68,18 +68,17 @@ pub(super) fn held_offset(offset_y: f32, last: &[Row], now: &[Row]) -> f32 {
 /// height still in view below `view_top` that has no smaller registered row inside it; a row
 /// that went away hands over to the next one down. Zero when none of them is left.
 fn moved(last: &[Row], now: &[Row], view_top: f32) -> f32 {
-    let in_view: Vec<&Row> = last
+    let mut in_view: Vec<&Row> = last
         .iter()
         .filter(|row| row.bottom > view_top && row.bottom > row.top)
         .collect();
-    let mut leaves: Vec<&Row> = in_view
+    // Stable, so rows that start together keep the order they registered in. Sorting before
+    // the leaf test lets it stop at the first leaf the new frame still has.
+    in_view.sort_by(|a, b| a.top.total_cmp(&b.top));
+    in_view
         .iter()
         .copied()
         .filter(|row| !in_view.iter().any(|inner| inside(inner, row)))
-        .collect();
-    leaves.sort_by(|a, b| a.top.total_cmp(&b.top));
-    leaves
-        .into_iter()
         .find_map(|was| {
             now.iter()
                 .find(|row| row.key == was.key)
@@ -216,6 +215,7 @@ impl Element for Anchored {
         let origin = bounds.origin.y;
         {
             let mut frame = self.anchor.0.borrow_mut();
+            // Measured every frame, holding or not: it is where the next frame measures from.
             let now: Vec<Row> = frame
                 .laid_out
                 .iter()
