@@ -64,6 +64,13 @@ pub(super) fn held_offset(offset_y: f32, last: &[Row], now: &[Row]) -> f32 {
     offset_y - moved(last, now, -offset_y)
 }
 
+/// Moves the scroll area so the row being read stays put. Only the vertical offset changes.
+fn hold_still(scroll: &ScrollHandle, last: &[Row], now: &[Row]) {
+    let offset = scroll.offset();
+    let held = held_offset(f32::from(offset.y), last, now);
+    scroll.set_offset(point(offset.x, px(held)));
+}
+
 /// How far the row being read moved between two frames. That row is the first one with some
 /// height still in view below `view_top` that has no smaller registered row inside it; a row
 /// that went away hands over to the next one down. Zero when none of them is left.
@@ -229,9 +236,7 @@ impl Element for Anchored {
                 })
                 .collect();
             if self.hold {
-                let offset = self.scroll.offset();
-                let held = held_offset(f32::from(offset.y), &frame.last, &now);
-                self.scroll.set_offset(point(offset.x, px(held)));
+                hold_still(&self.scroll, &frame.last, &now);
             }
             frame.last = now;
         }
@@ -254,7 +259,9 @@ impl Element for Anchored {
 
 #[cfg(test)]
 mod tests {
-    use super::{Row, held_offset, moved};
+    use gpui_kit::{ScrollHandle, point, px};
+
+    use super::{Row, held_offset, hold_still, moved};
 
     fn row(key: &'static str, top: f32, bottom: f32) -> Row {
         Row {
@@ -352,6 +359,21 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    /// What prepaint does with the handle: GPUI's offset in, the held offset out, sideways
+    /// scroll untouched.
+    #[test]
+    fn holding_moves_only_the_vertical_offset() {
+        let last = thread(300.0, &["tool-a", "tool-b"]);
+        let now = thread(380.0, &["tool-a", "tool-b"]);
+        let reading = -(top_of(&last, "tool-b") + 5.0);
+        let scroll = ScrollHandle::new();
+        scroll.set_offset(point(px(-7.0), px(reading)));
+        hold_still(&scroll, &last, &now);
+        let offset = scroll.offset();
+        assert_eq!(f32::from(offset.x), -7.0);
+        assert_eq!(f32::from(offset.y), reading - 80.0);
     }
 
     /// A card whose only row fills it covers the same span as that row. Neither may count as
