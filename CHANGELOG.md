@@ -514,6 +514,9 @@ Notable changes to C-Harness. The format follows
 
 ### Fixed
 
+- `ch-app`: a suggested prompt's focus ring in the composer now leaves its gap in the card's
+  colour. In the dark theme the gap showed the darker window colour, as a dark seam around the
+  chip.
 - `ch-app`: the transcript follows new output only while you are at the end. Scrolling up stops
   the follow, and Jump to latest (or End) brings you back. Output that grows or is trimmed above
   where you are reading no longer moves what you are reading, and a long reply keeps its start,

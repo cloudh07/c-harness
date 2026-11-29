@@ -78,7 +78,7 @@ impl SessionView {
                     },
                 ))
             });
-            card::suggestions(chips).into_any_element()
+            card::suggestions(p, chips).into_any_element()
         });
         let mode = card::mode_button(p, self.settings.approval_mode, takes.usable())
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(OpenSettings)));

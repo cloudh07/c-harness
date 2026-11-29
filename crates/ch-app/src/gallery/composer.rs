@@ -120,7 +120,7 @@ fn specimen(p: Palette, state: &State) -> Div {
             .iter()
             .enumerate()
             .map(|(i, &text)| prompt_chip(p, ("suggest", i), text, Run::Ready));
-        card::suggestions(chips).into_any_element()
+        card::suggestions(p, chips).into_any_element()
     });
     let action = if takes.esc_stops() {
         card::stop_button(p)

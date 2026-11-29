@@ -336,7 +336,7 @@ pub fn composer(p: Palette, shown: Look, slots: Slots) -> Div {
         .px(px(CARD_PAD_X))
         .pb(px(CARD_PAD_BOTTOM))
         .rounded(px(tokens::radius::CARD - 1.0))
-        .bg(rgb(p.elevated))
+        .bg(rgb(card_ground(p)))
         .shadow(vec![hairline])
         .children(slots.attachments)
         .child(field)
@@ -409,14 +409,24 @@ pub fn tray(p: Palette, place: Option<&str>, shown: &Keys) -> Div {
         .child(right)
 }
 
-/// Suggested prompts in a wrapping row.
-pub fn suggestions(chips: impl IntoIterator<Item = Button>) -> Div {
+/// The card's fill. Every control on the card leaves its focus ring's gap in it, since the ring
+/// paints that gap rather than letting the card show through.
+const fn card_ground(p: Palette) -> u32 {
+    p.elevated
+}
+
+/// Suggested prompts in a wrapping row, each with its focus ring's gap in the card's fill.
+pub fn suggestions(p: Palette, chips: impl IntoIterator<Item = Button>) -> Div {
     div()
         .flex()
         .flex_wrap()
         .gap(px(SUGGESTION_GAP))
         .px(px(FIELD_PAD_X))
-        .children(chips)
+        .children(
+            chips
+                .into_iter()
+                .map(|chip| on_ground(chip, p, card_ground(p))),
+        )
 }
 
 /// The approval mode for new sessions: its cells, its words and a chevron.
@@ -427,7 +437,7 @@ pub fn mode_button(p: Palette, mode: ApprovalMode, enabled: bool) -> Button {
         menu_button(p, "composer-mode", Some(lead), words.label, enabled)
             .tooltip(tip(p, words.tip)),
         p,
-        p.elevated,
+        card_ground(p),
     )
 }
 
@@ -443,7 +453,7 @@ pub fn model_button(p: Palette, model: &str, enabled: bool) -> Button {
             .accessibility_label(format!("Model: {label}"))
             .tooltip(tip(p, "Change the provider and model in Settings")),
         p,
-        p.elevated,
+        card_ground(p),
     )
 }
 
@@ -459,7 +469,7 @@ pub fn send_button(p: Palette, enabled: bool) -> Button {
             enabled,
         ),
         p,
-        p.elevated,
+        card_ground(p),
     )
 }
 
@@ -475,7 +485,7 @@ pub fn stop_button(p: Palette) -> Button {
             true,
         ),
         p,
-        p.elevated,
+        card_ground(p),
     )
 }
 
@@ -492,7 +502,7 @@ pub fn attach_button(p: Palette) -> Button {
             true,
         ),
         p,
-        p.elevated,
+        card_ground(p),
     )
 }
 
@@ -667,6 +677,16 @@ mod tests {
         for status in statuses {
             let shown = shape(status);
             assert!(!shown.placeholder.ends_with('.'), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn the_card_is_its_own_ground_in_the_dark_theme() {
+        // A control left on the window's ground would open its focus ring's gap in the wrong
+        // colour: in the dark theme the card is lighter than the window behind it.
+        assert_ne!(card_ground(ch_ui::DARK), ch_ui::DARK.bg);
+        for p in [ch_ui::LIGHT, ch_ui::DARK] {
+            assert_eq!(card_ground(p), p.elevated);
         }
     }
 }
