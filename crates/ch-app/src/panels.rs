@@ -9,7 +9,9 @@ use crate::view_model::{
     check_outcome, check_passed, failure_text, first_chars, last_chars, pr_link_allowed,
     turn_diff_title, warning_text,
 };
-use crate::widgets::{Callout, MONO, Tone, button, callout, card, mono_block, muted};
+use crate::widgets::{
+    Callout, MONO, Tone, button, callout, card, card_fill, mono_block, muted, on_ground,
+};
 
 /// Enough to read a diff or a long check log in the app; the full text stays in the worktree.
 pub const SHOWN_CHARS: usize = 20_000;
@@ -149,7 +151,12 @@ pub fn landing(p: Palette, landing: Option<&Landing>, github_repo: &str) -> Opti
         if pr_link_allowed(&url, github_repo) {
             let open = url.clone();
             div().flex().items_center().gap_2().child(
-                button(p, "open-pr", "Open pull request", Tone::Primary, true).on_click(
+                on_ground(
+                    button(p, "open-pr", "Open pull request", Tone::Primary, true),
+                    p,
+                    card_fill(p),
+                )
+                .on_click(
                     move |_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&open),
                 ),
             )

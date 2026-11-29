@@ -5,14 +5,14 @@ use ch_protocol::runner::{Checkpoint, CheckpointKind};
 use ch_ui::ring::SM;
 use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div, px};
 
-use super::{ROW_ICON, pane};
+use super::{ROW_ICON, pane, pane_fill};
 use crate::assets::{Icon, icon};
 use crate::driver;
 use crate::ring::in_flight;
 use crate::session_view::message::Message;
 use crate::session_view::{Live, Phase, SessionView};
 use crate::view_model::age_label;
-use crate::widgets::{Tone, button, icon_button, muted};
+use crate::widgets::{Tone, button, icon_button, muted, on_ground};
 
 /// Enough to pick a recent one. Older ones stay in the list the runner keeps.
 const SHOWN_CHECKPOINTS: usize = 8;
@@ -79,25 +79,33 @@ impl SessionView {
                     .child(muted(p, note)),
             )
             .child(
-                icon_button(
+                on_ground(
+                    icon_button(
+                        p,
+                        format!("turn-diff-{turn}"),
+                        Icon::FileDiff,
+                        "Show what changed since the checkpoint before",
+                        Tone::Plain,
+                        can_review,
+                    ),
                     p,
-                    format!("turn-diff-{turn}"),
-                    Icon::FileDiff,
-                    "Show what changed since the checkpoint before",
-                    Tone::Plain,
-                    can_review,
+                    pane_fill(p),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.show_turn_diff(turn, cx);
                 })),
             )
             .child(
-                button(
+                on_ground(
+                    button(
+                        p,
+                        format!("restore-{turn}"),
+                        "Restore",
+                        Tone::Plain,
+                        can_restore,
+                    ),
                     p,
-                    format!("restore-{turn}"),
-                    "Restore",
-                    Tone::Plain,
-                    can_restore,
+                    pane_fill(p),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.restore_checkpoint(turn, cx);
@@ -115,7 +123,12 @@ impl SessionView {
             .child(icon(Icon::GitBranch, px(ROW_ICON), p.text_muted))
             .child(div().flex_1().min_w_0().text_xs().child("Session start"))
             .child(
-                button(p, "restore-0", "Restore", Tone::Plain, can_restore).on_click(
+                on_ground(
+                    button(p, "restore-0", "Restore", Tone::Plain, can_restore),
+                    p,
+                    pane_fill(p),
+                )
+                .on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| this.restore_checkpoint(0, cx)),
                 ),
             )

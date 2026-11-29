@@ -5,7 +5,7 @@ use gpui_kit::{ClickEvent, Context, Div, ParentElement, Styled, div};
 use super::SessionView;
 use crate::assets::Icon;
 use crate::settings::Problem;
-use crate::widgets::{Callout, Tone, callout, icon_button};
+use crate::widgets::{Callout, Tone, callout, card_fill, icon_button, on_ground};
 
 const FINISH_SETTINGS: &str = "Finish Settings first.";
 
@@ -71,14 +71,21 @@ impl SessionView {
             div()
                 .relative()
                 .child(callout(p, kind, text.to_string()).pr_10())
-                .child(div().absolute().top_2().right_2().child(
-                    icon_button(p, "dismiss", Icon::X, "Dismiss", Tone::Ghost, true).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.message = None;
-                            cx.notify();
-                        }),
+                .child(
+                    div().absolute().top_2().right_2().child(
+                        on_ground(
+                            icon_button(p, "dismiss", Icon::X, "Dismiss", Tone::Ghost, true),
+                            p,
+                            card_fill(p),
+                        )
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.message = None;
+                                cx.notify();
+                            },
+                        )),
                     ),
-                )),
+                ),
         )
     }
 }

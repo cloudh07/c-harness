@@ -13,7 +13,8 @@ use super::SessionView;
 use super::resume::can_resume;
 use crate::view_model::{SidebarRow, age_label, explained, last_folder, row_time};
 use crate::widgets::{
-    Callout, Face, Run, Tone, busy_button, button, callout, card, eyebrow, muted,
+    Callout, Face, Run, Tone, busy_button, button, callout, card, card_fill, eyebrow, muted,
+    on_ground,
 };
 use crate::{driver, launch};
 
@@ -462,13 +463,15 @@ fn row_actions(p: Palette, row: &Row, resumable: bool, cx: &mut Context<SessionV
         button(p, discard, "Discard", Tone::Plain, true)
     }
     .on_click(on_discard);
+    // The row sits in the leftovers card, so each focus ring leaves its gap in the card's fill.
+    let ground = card_fill(p);
     div()
         .flex()
         .flex_none()
         .gap_2()
-        .children(resume)
-        .child(first)
-        .child(second)
+        .children(resume.map(|resume| on_ground(resume, p, ground)))
+        .child(on_ground(first, p, ground))
+        .child(on_ground(second, p, ground))
 }
 
 #[cfg(test)]

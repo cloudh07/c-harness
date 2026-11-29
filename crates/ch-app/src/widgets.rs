@@ -169,11 +169,16 @@ pub fn on_ground(button: Button, p: Palette, ground: u32) -> Button {
 
 /// Keeps a button out of sight until the pointer is over `group` or the button has keyboard
 /// focus, as a finished reply's Copy does. Focus brings the ring with it.
-pub(crate) fn shown_on_hover(button: Button, p: Palette, group: &'static str) -> Button {
+pub(crate) fn shown_on_hover(
+    button: Button,
+    p: Palette,
+    ground: u32,
+    group: &'static str,
+) -> Button {
     button
         .opacity(0.0)
         .group_hover(group, |s| s.opacity(1.0))
-        .focus_visible(move |s| s.opacity(1.0).shadow(focus_ring(p, p.bg)))
+        .focus_visible(move |s| s.opacity(1.0).shadow(focus_ring(p, ground)))
 }
 
 /// Rest colors, and the hover, press and focus styles of a button that can be used.
@@ -678,7 +683,7 @@ pub fn callout(p: Palette, kind: Callout, text: impl Into<SharedString>) -> Div 
         .px(px(tokens::space::SCALE[4]))
         .py(px(CALLOUT_PAD_Y))
         .rounded(px(tokens::radius::CONTROL))
-        .bg(rgb(p.surface))
+        .bg(rgb(card_fill(p)))
         .text_color(rgb(p.text))
         .text_size(px(ui.size))
         .line_height(px(ui.line))
@@ -696,7 +701,13 @@ pub fn card(p: Palette) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(rgb(p.border))
-        .bg(rgb(p.surface))
+        .bg(rgb(card_fill(p)))
+}
+
+/// The fill of a card and of a callout. A button inside one leaves its focus ring's gap in it,
+/// since the ring paints that gap rather than letting the card show through.
+pub(crate) const fn card_fill(p: Palette) -> u32 {
+    p.surface
 }
 
 pub fn mono_block(
@@ -720,6 +731,18 @@ pub fn mono_block(
 mod tests {
     use super::*;
     use ch_ui::{DARK, LIGHT};
+
+    #[test]
+    fn a_card_is_its_own_ground_in_both_themes() {
+        for p in [LIGHT, DARK] {
+            assert_ne!(
+                card_fill(p),
+                p.bg,
+                "a ring grounded on the window would show a seam"
+            );
+            assert_eq!(card_fill(p), p.surface);
+        }
+    }
 
     #[test]
     fn only_warnings_and_errors_color_their_icon() {

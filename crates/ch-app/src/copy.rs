@@ -8,7 +8,7 @@ use gpui_kit::{
     App, ClipboardItem, Context, ElementId, IntoElement, RenderOnce, SharedString, Task, Window,
 };
 
-use crate::widgets::{Tone, copy_button, shown_on_hover};
+use crate::widgets::{Tone, copy_button, on_ground, shown_on_hover};
 
 /// A Copy button for one piece of text. It shows `Copied` for [`tokens::motion::DONE_MS`] after
 /// each press, then goes back to rest; a second press starts the time again. The button keeps
@@ -23,6 +23,8 @@ pub struct CopyButton {
     size: ControlSize,
     enabled: bool,
     hover_group: Option<&'static str>,
+    /// The fill under the button, where its focus ring leaves its gap.
+    ground: u32,
 }
 
 impl CopyButton {
@@ -41,6 +43,7 @@ impl CopyButton {
             size,
             enabled: true,
             hover_group: None,
+            ground: palette.bg,
         }
     }
 
@@ -57,6 +60,12 @@ impl CopyButton {
             hover_group: Some(group),
             ..self
         }
+    }
+
+    /// Leaves the focus ring's gap in `ground`, the fill the button sits on, as on a code
+    /// block's header. Without it the gap takes the window's background.
+    pub fn on_ground(self, ground: u32) -> Self {
+        Self { ground, ..self }
     }
 }
 
@@ -93,13 +102,14 @@ impl RenderOnce for CopyButton {
             size,
             enabled,
             hover_group,
+            ground,
         } = self;
         let state = window.use_keyed_state(id.clone(), cx, |_, _| Copied::default());
         let copied = state.read(cx).reset.is_some();
         let button = copy_button(p, id, tone, size, copied, enabled);
         let button = match hidden_under(hover_group, copied) {
-            Some(group) => shown_on_hover(button, p, group),
-            None => button,
+            Some(group) => shown_on_hover(button, p, ground, group),
+            None => on_ground(button, p, ground),
         };
         if !enabled {
             return button;
@@ -119,7 +129,16 @@ fn hidden_under(group: Option<&'static str>, copied: bool) -> Option<&'static st
 
 #[cfg(test)]
 mod tests {
-    use super::hidden_under;
+    use super::{CopyButton, Tone, hidden_under, tokens};
+
+    #[test]
+    fn a_copy_rings_on_the_window_until_told_what_it_sits_on() {
+        for p in [ch_ui::LIGHT, ch_ui::DARK] {
+            let copy = CopyButton::new("copy", p, "text", Tone::Ghost, tokens::button::SMALL);
+            assert_eq!(copy.ground, p.bg);
+            assert_eq!(copy.on_ground(p.surface).ground, p.surface);
+        }
+    }
 
     #[test]
     fn a_copy_shown_on_hover_stays_in_sight_while_it_says_copied() {

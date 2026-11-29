@@ -514,9 +514,15 @@ Notable changes to C-Harness. The format follows
 
 ### Fixed
 
+- `ch-app`: buttons on a card, a callout, the inspector or a code block now leave their focus
+  ring's gap in that fill instead of the window's. In both themes the gap showed as a band of
+  the wrong colour between the button and its ring, and a button with no fill of its own, such
+  as a callout's Dismiss or a code block's Copy, took the window's colour across its whole face
+  while focused. This covers the checkpoints and land buttons, the review prompt, the landed
+  card's Open pull request, the first-run cards and the leftovers rows.
 - `ch-app`: a suggested prompt's focus ring in the composer now leaves its gap in the card's
-  colour. In the dark theme the gap showed the darker window colour, as a dark seam around the
-  chip.
+  colour. In the dark theme the chip, which has no fill at rest, showed the darker window
+  colour across its face and in the gap while focused.
 - `ch-app`: the transcript follows new output only while you are at the end. Scrolling up stops
   the follow, and Jump to latest (or End) brings you back. Output that grows or is trimmed above
   where you are reading no longer moves what you are reading, and a long reply keeps its start,

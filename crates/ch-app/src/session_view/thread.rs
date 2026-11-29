@@ -18,7 +18,7 @@ use crate::reply_rows::{End, SHOWN_CHARS, prompt_bubble};
 use crate::ring::in_flight;
 use crate::thread_rows::{empty_thread, restoring_marker, settled};
 use crate::view_model::{EMPTY_RUN_NOTE, stopped};
-use crate::widgets::{Callout, Tone, button, callout, card, muted};
+use crate::widgets::{Callout, Tone, button, callout, card, card_fill, muted, on_ground};
 
 const INLINE_ICON: f32 = 14.0;
 const DISCONNECTED: &str = "The runner disconnected, so nothing more will arrive. Work that has \
@@ -194,8 +194,12 @@ impl SessionView {
                     .child("The agent finished. Review the changes and land them."),
             )
             .child(
-                button(p, "open-review", "Review changes", Tone::Primary, true)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_review(cx))),
+                on_ground(
+                    button(p, "open-review", "Review changes", Tone::Primary, true),
+                    p,
+                    card_fill(p),
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_review(cx))),
             )
     }
 }

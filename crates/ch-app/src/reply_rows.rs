@@ -311,7 +311,11 @@ fn code_view(id: &ElementId, p: Palette, Code { label, text, open }: Code) -> Di
         .font_family(MONO)
         .text_color(rgb(p.text_faint))
         .child(div().min_w_0().truncate().child(label))
-        .child(copy_text(p, part(id, "copy"), text.clone()).enabled(!open));
+        .child(
+            copy_text(p, part(id, "copy"), text.clone())
+                .enabled(!open)
+                .on_ground(code_fill(p)),
+        );
     let body = typed(div(), code_block::TEXT)
         .id(part(id, "body"))
         .overflow_x_scroll()
@@ -325,12 +329,18 @@ fn code_view(id: &ElementId, p: Palette, Code { label, text, open }: Code) -> Di
     div()
         .mx(px(code_block::MARGIN_X))
         .rounded(px(code_block::RADIUS))
-        .bg(rgb(p.surface))
+        .bg(rgb(code_fill(p)))
         .overflow_hidden()
         .flex()
         .flex_col()
         .child(header)
         .child(body)
+}
+
+/// A code block's fill. Its header's Copy leaves its focus ring's gap in it, since the ring
+/// paints that gap rather than letting the block show through.
+const fn code_fill(p: Palette) -> u32 {
+    p.surface
 }
 
 /// A small ghost Copy that puts `text` on the clipboard and says `Copied` for a moment.
@@ -342,6 +352,14 @@ fn copy_text(p: Palette, id: ElementId, text: String) -> CopyButton {
 mod tests {
     use super::*;
     use ch_ui::LIGHT;
+
+    #[test]
+    fn a_code_block_is_its_own_ground_in_both_themes() {
+        for p in [LIGHT, ch_ui::DARK] {
+            assert_ne!(code_fill(p), p.bg);
+            assert_eq!(code_fill(p), p.surface);
+        }
+    }
 
     fn prose_block() -> Block {
         Block::Prose("Two changes fix the race:".to_owned())

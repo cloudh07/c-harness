@@ -18,7 +18,9 @@ use crate::preflight::{self, Outcome, Suggestion};
 use crate::ring::status_or_ring;
 use crate::session_view::OpenSettings;
 use crate::settings::Settings;
-use crate::widgets::{MONO, Tone, button, card, icon_text_button, muted, tip};
+use crate::widgets::{
+    MONO, Tone, button, card, card_fill, icon_text_button, muted, on_ground, tip,
+};
 
 const STEP_FADE: Duration = Duration::from_millis(200);
 const STEP_FLOOR: f32 = 0.25;
@@ -252,13 +254,22 @@ impl FirstRunView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(card(p).gap_0().children(rows).child(div().pt_2().child(
-                button(p, "setup-recheck", "Check again", Tone::Plain, !checking).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.recheck(cx);
-                    }),
+            .child(
+                card(p).gap_0().children(rows).child(
+                    div().pt_2().child(
+                        on_ground(
+                            button(p, "setup-recheck", "Check again", Tone::Plain, !checking),
+                            p,
+                            card_fill(p),
+                        )
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.recheck(cx);
+                            },
+                        )),
+                    ),
                 ),
-            )))
+            )
             .child(self.model_card(cx))
     }
 
@@ -272,13 +283,17 @@ impl FirstRunView {
         };
         let testing = matches!(self.checks.model, Model::Testing);
         let ready = self.checks.runner_ready();
-        let test = icon_text_button(
+        let test = on_ground(
+            icon_text_button(
+                p,
+                "setup-test-model",
+                Icon::Sparkles,
+                label,
+                Tone::Plain,
+                ready && !testing,
+            ),
             p,
-            "setup-test-model",
-            Icon::Sparkles,
-            label,
-            Tone::Plain,
-            ready && !testing,
+            card_fill(p),
         )
         .accessibility_label(format!("{label}. Costs money."));
         let test = if ready {
@@ -342,13 +357,17 @@ impl FirstRunView {
                 ))
                 .child(
                     div().pt_2().child(
-                        icon_text_button(
+                        on_ground(
+                            icon_text_button(
+                                p,
+                                "setup-open-settings",
+                                Icon::Settings,
+                                "Open Settings",
+                                Tone::Plain,
+                                true,
+                            ),
                             p,
-                            "setup-open-settings",
-                            Icon::Settings,
-                            "Open Settings",
-                            Tone::Plain,
-                            true,
+                            card_fill(p),
                         )
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(OpenSettings))),
                     ),
@@ -359,13 +378,17 @@ impl FirstRunView {
     fn verify_step(&self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let open_settings = || {
-            icon_text_button(
+            on_ground(
+                icon_text_button(
+                    p,
+                    "setup-open-settings",
+                    Icon::Settings,
+                    "Open Settings",
+                    Tone::Plain,
+                    true,
+                ),
                 p,
-                "setup-open-settings",
-                Icon::Settings,
-                "Open Settings",
-                Tone::Plain,
-                true,
+                card_fill(p),
             )
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(OpenSettings)))
         };
@@ -401,11 +424,16 @@ impl FirstRunView {
                 .child(div().flex().flex_wrap().gap_2().children(
                     commands.into_iter().enumerate().map(|(i, command)| {
                         let label = format!("Use {command}");
-                        button(p, ("setup-use-verify", i), label, Tone::Plain, true).on_click(
-                            cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                cx.emit(UseVerify(command.clone()));
-                            }),
+                        on_ground(
+                            button(p, ("setup-use-verify", i), label, Tone::Plain, true),
+                            p,
+                            card_fill(p),
                         )
+                        .on_click(cx.listener(
+                            move |_, _: &ClickEvent, _, cx| {
+                                cx.emit(UseVerify(command.clone()));
+                            },
+                        ))
                     }),
                 ))
                 .child(div().child(open_settings())),

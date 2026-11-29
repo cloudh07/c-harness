@@ -11,10 +11,11 @@ use ch_protocol::runner::SecretScan;
 use ch_ui::ring::SM;
 use ch_ui::tokens::{layout, space};
 use ch_ui::{Palette, Status};
+use gpui_kit::base::Button;
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt, App, ClickEvent, Context, Div, InteractiveElement,
-    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    ease_out_quint, px, relative, rgb,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, ease_out_quint,
+    px, relative, rgb,
 };
 
 use super::{Live, OpenSettings, SessionView};
@@ -26,7 +27,7 @@ use crate::view_model::{
     diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows, usage_label,
 };
 use crate::widgets::{
-    Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted,
+    Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted, on_ground,
 };
 
 const SHOWN_CHECKS: usize = 6;
@@ -61,7 +62,7 @@ impl SessionView {
             .flex_none()
             .w(px(layout::INSPECTOR))
             .h_full()
-            .bg(rgb(p.surface))
+            .bg(rgb(pane_fill(p)))
             .border_l_1()
             .border_color(rgb(p.border))
             .child(inspector::tab_bar(self.tabs.clone()))
@@ -109,7 +110,7 @@ impl SessionView {
             .flex_col()
             .child(self.diff_cards(diff))
             .child(
-                start(ask)
+                start(p, ask)
                     .px(px(space::PANEL_PADDING))
                     .pb(px(space::PANEL_PADDING)),
             )
@@ -191,7 +192,7 @@ impl SessionView {
         pane()
             .children(runs.is_empty().then(|| muted(p, empty)))
             .children(rows)
-            .child(start(action))
+            .child(start(p, action))
     }
 
     fn land_section(&self, live: &Live, cx: &mut Context<Self>) -> Div {
@@ -249,6 +250,7 @@ impl SessionView {
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.land(cx)));
         let settings = (!self.settings.land_problems().is_empty()).then(|| {
             start(
+                p,
                 button(p, "land-settings", "Open Settings", Tone::Plain, true)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(OpenSettings))),
             )
@@ -258,7 +260,7 @@ impl SessionView {
             .children(settings)
             .children(refused.map(|scan| self.secret_findings(scan, can_land, cx)))
             .child(checklist::pr_preview(p, &list))
-            .child(land.w_full().justify_center())
+            .child(on_ground(land, p, pane_fill(p)).w_full().justify_center())
             .children(note)
     }
 
@@ -322,7 +324,7 @@ impl SessionView {
             .child(muted(p, summary))
             .children(rows)
             .children((hidden > 0).then(|| muted(p, format!("{hidden} more not listed."))))
-            .child(start(land_anyway))
+            .child(start(p, land_anyway))
             .child(muted(
                 p,
                 "Lands this exact change. Edit it and the scan runs again.",
@@ -345,9 +347,16 @@ fn section(p: Palette, title: &'static str) -> Div {
     pane().child(eyebrow(p, title))
 }
 
-/// Keeps a button at its own width inside a column that would stretch it.
-fn start(element: impl IntoElement) -> Div {
-    div().flex().child(element)
+/// Keeps a button at its own width inside a column that would stretch it, with its focus ring's
+/// gap in the inspector's fill.
+fn start(p: Palette, button: Button) -> Div {
+    div().flex().child(on_ground(button, p, pane_fill(p)))
+}
+
+/// The inspector's fill. Its buttons leave their focus ring's gap in it, since the ring paints
+/// that gap rather than letting the pane show through.
+const fn pane_fill(p: Palette) -> u32 {
+    p.surface
 }
 
 fn landed(p: Palette, landing: &Landing, github_repo: &str) -> Div {
@@ -361,13 +370,17 @@ fn landed(p: Palette, landing: &Landing, github_repo: &str) -> Div {
                 .items_start()
                 .gap_1()
                 .child(
-                    icon_text_button(
+                    on_ground(
+                        icon_text_button(
+                            p,
+                            "open-pr",
+                            Icon::ExternalLink,
+                            "Open pull request",
+                            Tone::Primary,
+                            true,
+                        ),
                         p,
-                        "open-pr",
-                        Icon::ExternalLink,
-                        "Open pull request",
-                        Tone::Primary,
-                        true,
+                        pane_fill(p),
                     )
                     .on_click(
                         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -431,4 +444,21 @@ fn session_details(p: Palette, live: &Live) -> Div {
         )
         .children(usage_label(&totals).map(|usage| item("Usage", usage)))
         .children(context_label(live.driver.context()).map(|context| item("Context", context)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pane_fill;
+
+    #[test]
+    fn the_inspector_is_its_own_ground_in_both_themes() {
+        for p in [ch_ui::LIGHT, ch_ui::DARK] {
+            assert_ne!(
+                pane_fill(p),
+                p.bg,
+                "a ring grounded on the window would show a seam"
+            );
+            assert_eq!(pane_fill(p), p.surface);
+        }
+    }
 }
