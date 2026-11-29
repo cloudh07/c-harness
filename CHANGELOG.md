@@ -233,6 +233,9 @@ Notable changes to C-Harness. The format follows
 
 ### Changed
 
+- `ch-app`: Copy on a finished reply and on a code block now says Copied for two seconds after
+  you press it, as the board's Done state does. A reply's Copy that only shows on hover stays in
+  sight while it says Copied.
 - `ch-app`: a land the secret scan refused, or a change too large to scan, now says Land anyway
   is in the inspector, where the button is. It used to send you to a review panel that the
   board renamed.

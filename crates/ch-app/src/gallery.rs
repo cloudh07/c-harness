@@ -66,7 +66,6 @@ use gpui_kit::{
 };
 
 use crate::assets::Icon;
-use crate::copy::CopyButton;
 use crate::parts::core_chip;
 use crate::ring::{in_flight, ring, still};
 use crate::seg::Segmented;
@@ -81,8 +80,6 @@ const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `composer`, `top-bar`
 /// or `inspector`.
 const PAGE_PREFIX: &str = "--gallery-page=";
-/// What the live Copy button on the button page puts on the clipboard.
-const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
 
 const WIDTH: f32 = 1366.0;
 const HEIGHT: f32 = 768.0;
@@ -170,24 +167,12 @@ pub fn open(cx: &mut App) -> Result<()> {
             let live = [LIGHT, DARK].map(|p| {
                 cx.new(|cx| Segmented::new("seg-live", "View", crate::inspector::TAB_LABELS, p, cx))
             });
-            let copy = [LIGHT, DARK].map(|p| {
-                cx.new(|_| {
-                    CopyButton::new(
-                        "copy-live",
-                        p,
-                        COPY_SAMPLE,
-                        Tone::Plain,
-                        tokens::button::MEDIUM,
-                    )
-                })
-            });
             let morph = [LIGHT, DARK].map(|p| cx.new(|cx| cells::StateMorph::new(p, cx)));
             let rows = [LIGHT, DARK].map(|p| cx.new(|_| rows::LiveList::new(p)));
             Gallery {
                 trace,
                 page,
                 live,
-                copy,
                 morph,
                 rows,
             }
@@ -226,8 +211,6 @@ struct Gallery {
     page: Page,
     /// A segmented control in each theme, light then dark, that can be used on the state page.
     live: [Entity<Segmented>; 2],
-    /// A Copy button in each theme, light then dark, that can be pressed on the button page.
-    copy: [Entity<CopyButton>; 2],
     /// The state morph specimen in each theme, light then dark, for the cells page. Its clock
     /// only redraws it, so it costs a window that does not show it nothing but a timer.
     morph: [Entity<cells::StateMorph>; 2],
@@ -244,12 +227,9 @@ impl Render for Gallery {
             (None, Page::Rings) => window
                 .child(column("light", LIGHT))
                 .child(column("dark", DARK)),
-            (None, Page::Buttons) => {
-                let [light, dark] = self.copy.clone().map(AnyView::from);
-                window
-                    .child(buttons::column("light", LIGHT, light))
-                    .child(buttons::column("dark", DARK, dark))
-            }
+            (None, Page::Buttons) => window
+                .child(buttons::column("light", LIGHT))
+                .child(buttons::column("dark", DARK)),
             (None, Page::Parts) => window
                 .child(parts::column("light", LIGHT))
                 .child(parts::column("dark", DARK)),

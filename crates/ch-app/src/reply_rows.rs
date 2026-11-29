@@ -9,21 +9,19 @@
 use ch_ui::cells::State;
 use ch_ui::thread::{bubble, code_block, line, reply};
 use ch_ui::{DARK, Palette, tokens};
-use gpui_kit::base::{Button, SelectableText, TextView, TextViewStyle};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::base::{SelectableText, TextView, TextViewStyle};
 use gpui_kit::{
-    App, ClickEvent, ClipboardItem, Div, ElementId, HighlightStyle, Hsla, ImageSource,
-    InteractiveElement, ParentElement, Resource, SharedString, SharedUri,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, px, rems, rgb,
+    App, ClickEvent, Div, ElementId, HighlightStyle, Hsla, ImageSource, InteractiveElement,
+    ParentElement, Resource, SharedString, SharedUri, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, px, rems, rgb,
 };
 
 use crate::assets::Icon;
+use crate::copy::CopyButton;
 use crate::thread_rows::{Elapsed, activity, row_line, settled, typed};
 use crate::trace_rows::part;
 use crate::view_model::{Block, Code, Now, Tail, blocks, tail};
-use crate::widgets::{
-    Callout, MONO, SELECTION_ALPHA, Tone, callout, copy_button, hsla, shown_on_hover,
-};
+use crate::widgets::{Callout, MONO, SELECTION_ALPHA, Tone, callout, hsla};
 
 /// The group a finished reply's Copy takes its hover from.
 const REPLY_GROUP: &str = "ch-reply";
@@ -207,11 +205,11 @@ fn ending(id: &ElementId, p: Palette, text: &str, end: End, reduce_motion: bool)
             reduce_motion,
         ),
         End::Complete { held } => {
-            let copy = copy_text(p, part(id, "copy"), text.to_owned(), true);
+            let copy = copy_text(p, part(id, "copy"), text.to_owned());
             div().flex().px(px(reply::PAD_X)).child(if held {
                 copy
             } else {
-                shown_on_hover(copy, p, REPLY_GROUP)
+                copy.shown_on_hover(REPLY_GROUP)
             })
         }
         End::Stopped => settled(p, Icon::Stop, STOPPED),
@@ -313,7 +311,7 @@ fn code_view(id: &ElementId, p: Palette, Code { label, text, open }: Code) -> Di
         .font_family(MONO)
         .text_color(rgb(p.text_faint))
         .child(div().min_w_0().truncate().child(label))
-        .child(copy_text(p, part(id, "copy"), text.clone(), !open));
+        .child(copy_text(p, part(id, "copy"), text.clone()).enabled(!open));
     let body = typed(div(), code_block::TEXT)
         .id(part(id, "body"))
         .overflow_x_scroll()
@@ -335,13 +333,9 @@ fn code_view(id: &ElementId, p: Palette, Code { label, text, open }: Code) -> Di
         .child(body)
 }
 
-/// A small ghost Copy that puts `text` on the clipboard; one that is not `enabled` waits.
-fn copy_text(p: Palette, id: ElementId, text: String, enabled: bool) -> Button {
-    copy_button(p, id, Tone::Ghost, tokens::button::SMALL, false, enabled).when(enabled, |button| {
-        button.on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-        })
-    })
+/// A small ghost Copy that puts `text` on the clipboard and says `Copied` for a moment.
+fn copy_text(p: Palette, id: ElementId, text: String) -> CopyButton {
+    CopyButton::new(id, p, text, Tone::Ghost, tokens::button::SMALL)
 }
 
 #[cfg(test)]

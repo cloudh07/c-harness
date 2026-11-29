@@ -6,17 +6,20 @@
 //! to see `Copied` come and go.
 
 use ch_ui::{Palette, tokens};
-use gpui_kit::{AnyView, Div, ParentElement, Stateful, Styled, div, px};
+use gpui_kit::{Div, ParentElement, Stateful, Styled, div, px};
 
 use super::{caption, cell, figure, side, specs};
 use crate::assets::Icon;
 use crate::button_look::{Shown, Tone};
+use crate::copy::CopyButton;
 use crate::widgets::{copy_button, eyebrow, sized_button, sized_icon_button, specimen};
 
 /// Wide enough for the longest state name, so the specimens line up in columns.
 const STATE_COLUMN: f32 = 64.0;
 /// Wide enough for the longest specimen, "Discard changes".
 const TONE_COLUMN: f32 = 132.0;
+/// What the live Copy button puts on the clipboard.
+const COPY_SAMPLE: &str = "cargo test -p ch-session restore";
 
 /// The board's copy for each tone: its label at rest and while its action runs.
 const fn copy(tone: Tone) -> (&'static str, &'static str) {
@@ -39,14 +42,14 @@ const fn tone_name(tone: Tone) -> &'static str {
     }
 }
 
-pub(super) fn column(id: &'static str, p: Palette, live: AnyView) -> Stateful<Div> {
+pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
     side(id, p)
         .child(eyebrow(p, "Button states"))
         .child(matrix(p))
         .child(eyebrow(p, "Sizes"))
         .child(sizes(p))
         .child(eyebrow(p, "Done"))
-        .child(done(p, live))
+        .child(done(id, p))
 }
 
 fn matrix(p: Palette) -> Div {
@@ -101,9 +104,17 @@ fn sizes(p: Palette) -> Div {
 }
 
 /// The board's Done state: the Copy button held on `Copied`, the same button at rest while a code
-/// block is still arriving, and one that can be pressed.
-fn done(p: Palette, live: AnyView) -> Div {
+/// block is still arriving, and one that can be pressed. `theme` keeps the light and the dark live
+/// button apart, so each holds its own `Copied`.
+fn done(theme: &'static str, p: Palette) -> Div {
     let size = tokens::button::MEDIUM;
+    let live = CopyButton::new(
+        format!("copy-live-{theme}"),
+        p,
+        COPY_SAMPLE,
+        Tone::Plain,
+        size,
+    );
     specs()
         .child(figure(
             p,
