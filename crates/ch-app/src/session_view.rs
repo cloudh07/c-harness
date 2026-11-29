@@ -375,7 +375,7 @@ impl SessionView {
             Phase::Resuming { .. } => self.poll_resume(),
             Phase::Live(live) => {
                 self.follow.hold(live.driver.reply());
-                let before = follow::Shown::of(&live.driver, live.hidden);
+                let before = follow::Shown::of(&live.driver);
                 let (finished, pumped) = live.finished.read_frames(&mut live.driver);
                 live.finished = finished;
                 let caught_up = live.catch_up();
@@ -387,7 +387,7 @@ impl SessionView {
                     .driver
                     .enforce_cost_cap(self.settings.cost_cap_cents)
                     .map(crate::view_model::cap_stopped);
-                let after = follow::Shown::of(&live.driver, live.hidden);
+                let after = follow::Shown::of(&live.driver);
                 self.follow.saw(before, after);
                 if caught_up.replaced {
                     self.follow.reset();
