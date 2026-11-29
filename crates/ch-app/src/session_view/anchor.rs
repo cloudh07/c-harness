@@ -64,11 +64,14 @@ pub(super) fn held_offset(offset_y: f32, last: &[Row], now: &[Row]) -> f32 {
     offset_y - moved(last, now, -offset_y)
 }
 
-/// How far the row being read moved between two frames. That row is the first one still in
-/// view below `view_top` that has no registered row inside it; a row that went away hands over
-/// to the next one down. Zero when none of them is left.
+/// How far the row being read moved between two frames. That row is the first one with some
+/// height still in view below `view_top` that has no smaller registered row inside it; a row
+/// that went away hands over to the next one down. Zero when none of them is left.
 fn moved(last: &[Row], now: &[Row], view_top: f32) -> f32 {
-    let in_view: Vec<&Row> = last.iter().filter(|row| row.bottom > view_top).collect();
+    let in_view: Vec<&Row> = last
+        .iter()
+        .filter(|row| row.bottom > view_top && row.bottom > row.top)
+        .collect();
     let mut leaves: Vec<&Row> = in_view
         .iter()
         .copied()
@@ -85,8 +88,12 @@ fn moved(last: &[Row], now: &[Row], view_top: f32) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// Whether `inner` lies within `outer` and covers less of it. Two rows over the same span are
+/// both leaves, and no row is inside itself.
 fn inside(inner: &Row, outer: &Row) -> bool {
-    inner.key != outer.key && inner.top >= outer.top && inner.bottom <= outer.bottom
+    let within = inner.top >= outer.top && inner.bottom <= outer.bottom;
+    let smaller = inner.top > outer.top || inner.bottom < outer.bottom;
+    within && smaller
 }
 
 pub(super) struct Keyed {
@@ -345,6 +352,60 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    /// A card whose only row fills it covers the same span as that row. Neither may count as
+    /// the other's container, or both drop out and nothing holds.
+    #[test]
+    fn rows_with_the_same_bounds_still_anchor() {
+        let last = vec![
+            row("earlier", 0.0, 100.0),
+            row("inner", 100.0, 200.0),
+            row("outer", 100.0, 200.0),
+        ];
+        let now = vec![
+            row("earlier", 0.0, 140.0),
+            row("inner", 140.0, 240.0),
+            row("outer", 140.0, 240.0),
+        ];
+        assert_eq!(moved(&last, &now, 150.0), 40.0);
+    }
+
+    /// An empty row has nothing to read. One sitting on the bottom edge of the row being read
+    /// must not take that row's place, or the reply growing under the reader would move them.
+    #[test]
+    fn an_empty_row_on_the_edge_of_the_one_being_read_is_skipped() {
+        let last = vec![
+            row("reply", 0.0, 100.0),
+            row("empty", 100.0, 100.0),
+            row("log", 112.0, 200.0),
+        ];
+        let now = vec![
+            row("reply", 0.0, 160.0),
+            row("empty", 160.0, 160.0),
+            row("log", 172.0, 260.0),
+        ];
+        assert_eq!(moved(&last, &now, 50.0), 0.0);
+    }
+
+    #[test]
+    fn a_row_ending_at_the_top_of_the_view_is_out_of_sight() {
+        let last = thread(300.0, &["tool-a"]);
+        let now = thread(380.0, &["tool-a"]);
+        assert_eq!(moved(&last, &now, 299.0), 0.0, "the reply's last pixel row");
+        assert_eq!(moved(&last, &now, 300.0), 80.0, "the reply ends there");
+    }
+
+    /// Under a card's last row but still inside the card, no row inside it is in view, so the
+    /// card itself is the row being read and its top is what holds.
+    #[test]
+    fn the_space_under_a_cards_last_row_holds_the_card() {
+        let last = thread(300.0, &["tool-a", "tool-b"]);
+        let now = thread(300.0, &["tool-b"]);
+        let under_b = top_of(&last, "tool-b") + 26.0;
+        assert_eq!(moved(&last, &now, under_b), 0.0, "the card did not move");
+        let in_b = top_of(&last, "tool-b") + 16.0;
+        assert_eq!(moved(&last, &now, in_b), -28.0, "tool-b moved up");
     }
 
     #[test]
