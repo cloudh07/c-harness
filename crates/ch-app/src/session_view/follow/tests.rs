@@ -65,7 +65,11 @@ fn distance_from_the_end() {
         (20.0, 300.0, 300.0),
     ];
     for (offset, max, want) in rows {
-        assert_eq!(from_end(offset, max), want, "offset {offset}, max {max}");
+        assert_px(
+            from_end(offset, max),
+            want,
+            &format!("offset {offset}, max {max}"),
+        );
     }
     assert_eq!(scrolled(0.0, -100.0, 300.0), None);
     assert_eq!(scrolled(5.0, -100.0, 300.0), Some(Event::ScrolledUp(200.0)));
@@ -106,6 +110,19 @@ impl Layout {
 
 fn px(count: usize) -> f32 {
     f32::from(u16::try_from(count).expect("a small count"))
+}
+
+/// Two positions closer than this draw on the same pixel.
+const SAME_PX: f32 = 0.01;
+
+/// Positions here are sums and differences of f32 heights, so two that should match can still
+/// differ in the last bits once a height stops being a whole number.
+#[track_caller]
+fn assert_px(got: f32, want: f32, what: &str) {
+    assert!(
+        (got - want).abs() < SAME_PX,
+        "{what}: got {got}, want {want}"
+    );
 }
 
 /// The layout after each fixture line, with the prompt and the approval sent where the app
@@ -191,7 +208,7 @@ fn scrolling_up_keeps_the_view_still_and_offers_the_way_back() {
     assert_eq!(view.mode, READING);
     for layout in &layouts[1..] {
         view.output(*layout);
-        assert_eq!(view.top, reading_at);
+        assert_px(view.top, reading_at, "the reader's place");
     }
     assert_eq!(view.mode, BEHIND);
     let last = *layouts.last().expect("a fixture");
@@ -262,7 +279,11 @@ fn reply_growth_above_the_reader_leaves_them_in_place() {
     assert!(after.reply > before.reply);
     view.top = -held_offset(-view.top, &rows(before), &rows(after));
     view.output(after);
-    assert_eq!(after.tools_at() - view.top, card_before);
+    assert_px(
+        after.tools_at() - view.top,
+        card_before,
+        "the card under the reader",
+    );
 }
 
 #[test]
