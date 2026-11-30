@@ -118,6 +118,9 @@ impl SessionView {
                 (live.hidden > 0).then(|| muted(p, hidden_note(live.hidden))),
             ))
             .children(live.turns.iter().enumerate().map(|(i, (prompt, reply))| {
+                // Keys are positions, and stay on their turn: earlier turns are only put in front
+                // before this run has a turn of its own (no prompt goes out while they load), and
+                // a reload that replaces the thread also resets the follow.
                 let id = format!("turn-{i}");
                 let past = Turn {
                     id: &id,
