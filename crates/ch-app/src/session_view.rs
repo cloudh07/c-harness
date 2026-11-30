@@ -14,6 +14,7 @@ mod message;
 mod now;
 mod resume;
 mod review;
+mod step;
 mod thread;
 mod trace;
 mod turn;
@@ -375,36 +376,15 @@ impl SessionView {
             Phase::Resuming { .. } => self.poll_resume(),
             Phase::Live(live) => {
                 self.follow.hold(live.driver.reply());
-                let before = follow::Shown::of(&live.driver);
-                let (finished, pumped) = live.finished.read_frames(&mut live.driver);
-                live.finished = finished;
-                let caught_up = live.catch_up();
-                let spot = answers::Spot::after(live.driver.reply(), live.driver.run_tool_calls());
-                let settled = live
-                    .answers
-                    .sync(live.driver.session().withdrawn_approvals(), spot);
-                let capped = live
-                    .driver
-                    .enforce_cost_cap(self.settings.cost_cap_cents)
-                    .map(crate::view_model::cap_stopped);
-                let after = follow::Shown::of(&live.driver);
-                self.follow.saw(before, after);
-                if caught_up.replaced {
+                let step = live.step(self.settings.cost_cap_cents);
+                self.follow.saw(step.before, step.after);
+                if step.replaced {
                     self.follow.reset();
                 }
-                let problems: Vec<String> = [
-                    live.ledger.sync(live.driver.usage().rows()),
-                    live.ledger.sync_marks(live.driver.marks()),
-                    caught_up.problem,
-                    capped,
-                ]
-                .into_iter()
-                .flatten()
-                .collect();
-                if problems.is_empty() {
-                    pumped || settled || caught_up.changed
+                if step.problems.is_empty() {
+                    step.changed
                 } else {
-                    self.message = Some(Message::Failed(problems.join(" ")));
+                    self.message = Some(Message::Failed(step.problems.join(" ")));
                     true
                 }
             }

@@ -740,5 +740,7 @@ impl Driver {
     }
 }
 
+/// The test rig is shared with the session screen's tests, which run its tick against a real
+/// driver.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

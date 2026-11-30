@@ -13,7 +13,7 @@ pub(super) fn checkpoint(turn: u32, kind: &str) -> Value {
 
 /// Pumps until `count` frames of `kind` were written, and returns them. The link writes on
 /// its own thread, so a frame the driver sent may not be in `sent` yet.
-pub(super) fn wait_sent(rig: &mut Rig, kind: &str, count: usize) -> Vec<Value> {
+pub(crate) fn wait_sent(rig: &mut Rig, kind: &str, count: usize) -> Vec<Value> {
     rig.pump_until(kind, |_, sent| of_type(sent, kind).len() == count);
     of_type(&rig.sent(), kind).into_iter().cloned().collect()
 }

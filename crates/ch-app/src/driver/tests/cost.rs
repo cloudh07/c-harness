@@ -6,7 +6,7 @@ use super::*;
 use ch_core::LedgerMark;
 
 /// A session whose agent is working, with the runner's hello already said.
-pub(super) fn running(rig: &mut Rig) {
+pub(crate) fn running(rig: &mut Rig) {
     rig.hello();
     rig.driver
         .start("s1", Vec::new(), BTreeMap::new(), "hello".into());

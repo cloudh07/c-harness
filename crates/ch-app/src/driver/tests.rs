@@ -74,8 +74,8 @@ impl Read for Stdout {
     }
 }
 
-struct Rig {
-    driver: Driver,
+pub(crate) struct Rig {
+    pub(crate) driver: Driver,
     stdin: Stdin,
     runner: Option<Sender<Vec<u8>>>,
     said: Cell<usize>,
@@ -83,7 +83,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_clock(|| 1)
     }
 
@@ -121,7 +121,7 @@ impl Rig {
     }
 
     /// Says a line and waits until the link has queued it, so the driver's next pump reads it.
-    fn queue(&self, line: &Value) {
+    pub(crate) fn queue(&self, line: &Value) {
         self.say(line);
         let deadline = Instant::now() + Duration::from_secs(5);
         while self.queued.load(Ordering::SeqCst) < self.said.get() {
@@ -620,8 +620,8 @@ fn stderr_is_masked_before_display() {
 }
 
 mod auto_diff;
-mod checkpoints;
-mod cost;
+pub(crate) mod checkpoints;
+pub(crate) mod cost;
 mod finished;
 mod first_reply;
 mod projection;
