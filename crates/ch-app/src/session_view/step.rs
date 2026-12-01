@@ -2,13 +2,10 @@
 //! everything that follows from it catches up. The order matters, so it lives in one place that
 //! tests can run against a real driver.
 
-use super::{Live, answers, follow};
+use super::{Live, answers};
 
 /// What one step read, for the screen to act on.
 pub(super) struct Step {
-    /// What the thread showed before the driver read new frames, and after.
-    pub(super) before: follow::Shown,
-    pub(super) after: follow::Shown,
     /// Something on screen may have changed.
     pub(super) changed: bool,
     /// A reload after a restore replaced the thread.
@@ -18,11 +15,10 @@ pub(super) struct Step {
 }
 
 impl Live {
-    /// Lets the driver read new frames and brings the rest of the session up to date. What the
-    /// thread shows is taken before the read, and a stop the user asked for is seen before the
-    /// frame that ends it, which is why this goes through `read_frames` and not a bare pump.
+    /// Lets the driver read new frames and brings the rest of the session up to date. A stop the
+    /// user asked for is seen before the frame that ends it, which is why this goes through
+    /// `read_frames` and not a bare pump.
     pub(super) fn step(&mut self, cost_cap_cents: Option<u32>) -> Step {
-        let before = follow::Shown::of(&self.driver);
         let (finished, pumped) = self.finished.read_frames(&mut self.driver);
         self.finished = finished;
         let caught_up = self.catch_up();
@@ -34,7 +30,6 @@ impl Live {
             .driver
             .enforce_cost_cap(cost_cap_cents)
             .map(crate::view_model::cap_stopped);
-        let after = follow::Shown::of(&self.driver);
         let problems = [
             self.ledger.sync(self.driver.usage().rows()),
             self.ledger.sync_marks(self.driver.marks()),
@@ -45,8 +40,6 @@ impl Live {
         .flatten()
         .collect();
         Step {
-            before,
-            after,
             changed: pumped || settled || caught_up.changed,
             replaced: caught_up.replaced,
             problems,
@@ -101,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn reply_text_read_in_a_step_is_new_output() {
+    fn reply_text_read_in_a_step_changes_the_screen() {
         let mut rig = Rig::new();
         running(&mut rig);
         rig.queue(&json!({
@@ -113,10 +106,6 @@ mod tests {
         let step = live.step(None);
         assert_eq!(live.driver.reply(), "Found it.");
         assert!(step.changed);
-        assert_ne!(
-            step.before, step.after,
-            "what the thread showed is taken before the read"
-        );
     }
 
     #[test]

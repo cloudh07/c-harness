@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use ch_core::{SessionState, ToolStatus};
 use gpui_kit::{
     Animation, AnimationExt, App, BoxShadow, ClickEvent, Context, Div, FocusHandle, Hsla,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, ScrollEvent, ScrollHandle,
@@ -12,7 +11,6 @@ use gpui_kit::{
 use super::anchor::{Anchor, Keyed};
 use super::{CONTENT_WIDTH, Phase, SessionView};
 use crate::assets::Icon;
-use crate::driver::Driver;
 use crate::panels;
 use crate::view_model::last_chars;
 use crate::widgets::{Tone, icon_text_button};
@@ -22,13 +20,12 @@ const AT_END: f32 = 24.0;
 const JUMP_FADE: Duration = Duration::from_millis(180);
 const JUMP_LABEL: &str = "Jump to latest";
 
+/// New output never changes the mode: only the person leaves the end, and only they come back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Following,
-    /// The person scrolled away from the end. `unseen` is set once more output arrives.
-    Reading {
-        unseen: bool,
-    },
+    /// The person scrolled away from the end.
+    Reading,
 }
 
 /// Distances are from the end of the transcript, after the scroll.
@@ -36,7 +33,6 @@ enum Mode {
 enum Event {
     ScrolledUp(f32),
     ScrolledDown(f32),
-    Output,
     Latest,
 }
 
@@ -44,70 +40,18 @@ impl Mode {
     fn next(self, event: Event) -> Mode {
         match (self, event) {
             (_, Event::Latest) => Mode::Following,
-            (Mode::Following, Event::ScrolledUp(from_end)) if from_end > 0.0 => {
-                Mode::Reading { unseen: false }
-            }
-            (Mode::Reading { .. }, Event::ScrolledDown(from_end)) if from_end <= AT_END => {
-                Mode::Following
-            }
-            (Mode::Reading { .. }, Event::Output) => Mode::Reading { unseen: true },
+            (Mode::Following, Event::ScrolledUp(from_end)) if from_end > 0.0 => Mode::Reading,
+            (Mode::Reading, Event::ScrolledDown(from_end)) if from_end <= AT_END => Mode::Following,
             (mode, _) => mode,
         }
     }
-
-    fn after_pump(self, before: Shown, after: Shown) -> Mode {
-        if before == after {
-            self
-        } else {
-            self.next(Event::Output)
-        }
-    }
 }
 
-/// A cheap fingerprint of what the thread shows. The late-reply note, the runner log and usage
-/// rows live on the driver, earlier turns and the note on hidden ones load above the reader, and
-/// the working line and approvals are status rather than output, so none of them count. The
-/// disconnected banner does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Shown {
-    disconnected: bool,
-    review: bool,
-    reply: usize,
-    tools: usize,
-    tools_done: usize,
-    entries: usize,
-    failure: Option<usize>,
-    retry: Option<(Option<u32>, usize)>,
-    diff: Option<usize>,
-    turn_diff: Option<(u32, Option<u32>)>,
-    landing: Option<usize>,
-    empty_run: bool,
-}
-
-impl Shown {
-    pub(super) fn of(driver: &Driver) -> Self {
-        let session = driver.session();
-        let tools = session.tool_calls();
-        Shown {
-            disconnected: super::disconnected(driver),
-            review: session.state() == SessionState::NeedsReview,
-            reply: driver.reply().len(),
-            tools: tools.len(),
-            tools_done: tools
-                .iter()
-                .filter(|tool| tool.status != ToolStatus::Running)
-                .count(),
-            entries: session.warnings().len() + session.notices().len() + session.evidence().len(),
-            failure: session.failure().map(|failure| failure.message.len()),
-            retry: session
-                .retrying()
-                .map(|retry| (retry.attempt, retry.reason.len())),
-            diff: session.last_diff().map(|diff| diff.patch.len()),
-            turn_diff: session.turn_diff().map(|diff| (diff.from, diff.to)),
-            landing: session.landing().map(|landing| landing.commit.len()),
-            empty_run: session.run_was_empty() && session.checkpoints_on(),
-        }
-    }
+/// Whether the thread holds still where the person reads and offers "Jump to latest". It does so
+/// as soon as they scroll away from the end of a live session, whether or not anything new has
+/// arrived below them yet. A session that is not live has no stream to keep up with.
+fn reading(live: bool, mode: Mode) -> bool {
+    live && mode == Mode::Reading
 }
 
 /// GPUI has already moved the offset when a scroll listener runs, but clamps it only at the
@@ -180,11 +124,6 @@ impl Follow {
         }
     }
 
-    /// Called around a pump with what the thread showed before and after it.
-    pub(super) fn saw(&mut self, before: Shown, after: Shown) {
-        self.mode = self.mode.after_pump(before, after);
-    }
-
     /// Called before a pump with the reply as it is on screen.
     pub(super) fn hold(&mut self, reply: &str) {
         self.held = held_after(self.mode != Mode::Following, self.held, reply);
@@ -215,15 +154,14 @@ impl Follow {
 }
 
 impl SessionView {
-    /// The scrolling thread. It stays at the end while following and offers a way back once
-    /// the person has scrolled away and more arrived.
+    /// The scrolling thread. It stays at the end while following, and once the person scrolls
+    /// away it holds still and offers a way back.
     pub(super) fn transcript(&self, cx: &mut Context<Self>) -> Div {
         let live = matches!(self.phase, Phase::Live(_));
         if live && self.follow.mode == Mode::Following {
             self.follow.scroll.scroll_to_bottom();
         }
-        let behind = live && self.follow.mode == (Mode::Reading { unseen: true });
-        let hold = live && self.follow.mode != Mode::Following;
+        let reading = reading(live, self.follow.mode);
         let thread = div()
             .id("session-scroll")
             .flex_1()
@@ -266,8 +204,12 @@ impl SessionView {
                     cx.notify();
                 }
             }))
-            .child(self.follow.anchor.area(&self.follow.scroll, hold, thread))
-            .children(behind.then(|| self.jump_to_latest(cx)))
+            .child(
+                self.follow
+                    .anchor
+                    .area(&self.follow.scroll, reading, thread),
+            )
+            .children(reading.then(|| self.jump_to_latest(cx)))
     }
 
     fn jump_to_latest(&self, cx: &mut Context<Self>) -> Div {

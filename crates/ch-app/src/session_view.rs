@@ -380,7 +380,6 @@ impl SessionView {
             Phase::Live(live) => {
                 self.follow.hold(live.driver.reply());
                 let step = live.step(self.settings.cost_cap_cents);
-                self.follow.saw(step.before, step.after);
                 if step.replaced {
                     self.follow.reset();
                 }

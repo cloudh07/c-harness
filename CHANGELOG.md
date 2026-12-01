@@ -531,13 +531,13 @@ Notable changes to C-Harness. The format follows
   colour. In the dark theme the chip, which has no fill at rest, showed the darker window
   colour across its face and in the gap while focused.
 - `ch-app`: the transcript follows new output only while you are at the end. Scrolling up stops
-  the follow, and Jump to latest (or End) brings you back. Output that grows or is trimmed above
+  the follow and shows Jump to latest at once, whether or not anything new has arrived below, so
+  an approval card that comes in while you read is one click away. Jump, End or scrolling back
+  to the end follows again; new output never does. Output that grows or is trimmed above
   where you are reading no longer moves what you are reading, and a long reply keeps its start,
   to within a block, while you read it, until the part shown reaches about 40,000 characters;
   then it jumps to the newest part again.
-  Sending a prompt follows the end again. The disconnected banner counts as new output. Earlier
-  turns read back on a resume, and the note on hidden ones, load above what you are reading, so
-  they no longer offer Jump to latest with nothing new at the end.
+  Sending a prompt follows the end again.
 - `ch-app`: a diff asked for in review that arrives after you sent a prompt and the agent
   settled no longer counts as current, so the Checks row can't read pass on work that changed
   after the diff was asked for.
