@@ -1,25 +1,26 @@
 //! The sidebar as the board draws it (§5.1): the app's name and the button that folds it, a new
 //! session, the sessions grouped by what they ask of the person, and Settings at the foot.
 //! Folded, on that button or Mod+B, it is the doc's 48 px rail: the same parts as an icon or a
-//! mark each, with their words under the pointer. Its edge moves on the smooth spring.
-
-use std::time::Duration;
+//! mark each, with their words under the pointer. Open, its edge is a handle that drags, takes
+//! the arrow keys, and goes back to the default width on a double-click; the width moves on the
+//! smooth spring.
 
 use ch_ui::tokens::{self, height, layout, radius, space};
 use ch_ui::{Palette, Status};
-use gpui_kit::base::{Button, Spring, spring};
+use gpui_kit::base::Button;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, ClickEvent, Context, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    App, ClickEvent, Context, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
 
 use crate::assets::{Icon, icon};
+use crate::frame::{self, Panel};
 use crate::parts::{kbd, rail_skeleton, skeleton};
 use crate::session_row::{FOLDED_LEFT, SessionList, SessionRow, focus_inset};
 use crate::view_model::{Group, SidebarRow, grouped};
 use crate::widgets::{Tone, icon_text_button, on_ground, quiet_icon_button, tip};
-use crate::{Screen, Shell, brand, driver};
+use crate::{Screen, Shell, brand, driver, resize};
 
 /// How the shortcut hints name the key held with a letter.
 const MODIFIER: &str = if cfg!(target_os = "macos") {
@@ -38,9 +39,6 @@ const RESUME_LATER: &str = "Resume it once this session ends.";
 /// button's top right corner.
 const SETUP_DOT: f32 = 6.0;
 const SETUP_DOT_INSET: f32 = 6.0;
-/// The doc moves a panel's width on the smooth spring.
-const PANEL: Spring = Spring::new(Duration::from_millis(tokens::motion::SMOOTH.response_ms))
-    .with_damping(tokens::motion::SMOOTH.damping);
 /// The border the sidebar draws on its right edge.
 const HAIRLINE: f32 = 1.0;
 
@@ -94,11 +92,6 @@ fn settings_hint(needs_setup: bool) -> String {
     with_key(hint, ",")
 }
 
-/// How wide the sidebar stands: the doc's rail folded, the board's sidebar open.
-fn sidebar_width(rail: bool) -> f32 {
-    if rail { layout::RAIL } else { layout::SIDEBAR }
-}
-
 /// How far in from the rail's left edge a square `side` wide stands so it centres in the rail.
 fn rail_inset(side: f32) -> f32 {
     (layout::RAIL - side) / 2.0
@@ -136,26 +129,35 @@ fn nav_button(p: Palette, id: &'static str, label: &'static str, active: bool) -
 
 /// The sidebar's frame. Its width springs to `width`, and its content is laid out at that width
 /// from the first frame and clipped while the edge moves, so nothing inside reflows on the way.
+/// Open, its edge is a handle that drags; the rail's edge is a plain line.
 #[derive(IntoElement)]
 struct Frame {
     palette: Palette,
     width: f32,
+    /// The handle's focus, when the sidebar is open.
+    edge: Option<FocusHandle>,
     content: Div,
 }
 
 impl RenderOnce for Frame {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.palette;
-        let shown: f32 = spring(("sidebar", "width"), self.width, PANEL, window, cx);
+        let shown = resize::sidebar_width(self.width, window, cx);
+        let limit = f32::from(window.viewport_size().width) - layout::THREAD_MIN;
+        let handle = self
+            .edge
+            .map(|focus| resize::handle(Panel::Sidebar, p, &focus, self.width, limit, window));
         div()
+            .relative()
             .flex()
             .flex_none()
             .h_full()
             .w(px(shown))
             .overflow_hidden()
             .bg(rgb(p.surface))
-            .border_r_1()
-            .border_color(rgb(p.border))
+            .when(handle.is_none(), |frame| {
+                frame.border_r_1().border_color(rgb(p.border))
+            })
             .child(
                 self.content
                     .flex()
@@ -164,26 +166,29 @@ impl RenderOnce for Frame {
                     .h_full()
                     .w(px(self.width - HAIRLINE)),
             )
+            .children(handle)
     }
 }
 
 impl Shell {
     pub(crate) fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let content = if self.rail {
+        let rail = resize::rail(cx);
+        let content = if rail {
             self.rail_content(cx)
         } else {
             self.full_content(cx)
         };
         Frame {
             palette: self.palette,
-            width: sidebar_width(self.rail),
+            width: frame::sidebar_shown(resize::widths(cx), rail),
+            edge: (!rail).then(|| self.sidebar_edge.clone()),
             content,
         }
     }
 
     /// Mod+B and the sidebar's own button: folds the sidebar to its rail, or opens it again.
-    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        self.rail = !self.rail;
+    pub(crate) fn toggle_sidebar(cx: &mut Context<Self>) {
+        resize::toggle_rail(cx);
         cx.notify();
     }
 
@@ -227,7 +232,7 @@ impl Shell {
 
     fn toggle_button(&self, cx: &mut Context<Self>) -> Button {
         let p = self.palette;
-        let hint = toggle_hint(self.rail);
+        let hint = toggle_hint(resize::rail(cx));
         let button = quiet_icon_button(
             p,
             "toggle-sidebar",
@@ -238,7 +243,7 @@ impl Shell {
             true,
         )
         .tooltip(tip(p, with_key(hint, "B")))
-        .on_click(cx.listener(|shell, _: &ClickEvent, _, cx| shell.toggle_sidebar(cx)));
+        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| Shell::toggle_sidebar(cx)));
         on_ground(button, p, p.surface)
     }
 
@@ -484,12 +489,6 @@ mod tests {
             settings_hint(true),
             format!("Settings. Finish setup there · {comma}")
         );
-    }
-
-    #[test]
-    fn the_sidebar_folds_to_the_docs_48_px_rail() {
-        assert_eq!(sidebar_width(false), 248.0);
-        assert_eq!(sidebar_width(true), 48.0);
     }
 
     #[test]

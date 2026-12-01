@@ -9,25 +9,29 @@ use std::time::Duration;
 use ch_core::{Diff, Landing};
 use ch_protocol::runner::SecretScan;
 use ch_ui::ring::SM;
-use ch_ui::tokens::{layout, space};
+use ch_ui::tokens::space;
 use ch_ui::{Palette, Status};
 use gpui_kit::base::Button;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     Animation, AnimationElement, AnimationExt, App, ClickEvent, Context, Div, InteractiveElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, ease_out_quint,
     px, relative, rgb,
 };
 
-use super::{Live, OpenSettings, SessionView};
+use super::{Live, OpenSettings, Phase, SessionView};
 use crate::assets::{Icon, icon};
+use crate::frame::{self, Panel};
 use crate::inspector::{self, Tab};
+use crate::resize;
 use crate::ring::in_flight;
 use crate::view_model::{
     LAND_STAGE, REFRESH_DIFF, SHOW_DIFF, check_outcome, check_passed, checklist, context_label,
     diff_totals, elide_middle, first_chars, pr_link_allowed, secret_rows, usage_label,
 };
 use crate::widgets::{
-    Face, MONO, Run, Tone, busy_button, button, eyebrow, icon_text_button, muted, on_ground,
+    Face, MONO, Run, Tone, busy_button, button, drop_shadows, eyebrow, icon_text_button, muted,
+    on_ground,
 };
 
 const SHOWN_CHECKS: usize = 6;
@@ -44,10 +48,53 @@ const SHORT_COMMIT: usize = 12;
 const ROW_ICON: f32 = 14.0;
 /// The most of the panel's height the pinned land takes; past it the land scrolls on its own.
 const LAND_SHARE: f32 = 0.5;
+/// Narrower than this, the inspector has shut and is not drawn.
+const SHUT: f32 = 0.5;
 const CHECKPOINTS_OFF: &str = "Checkpoints are off for this session.";
 
 impl SessionView {
-    pub(super) fn review_panel(&self, live: &Live, cx: &mut Context<Self>) -> Div {
+    /// The inspector in its frame. Docked, it is a column beside the thread; in a window too
+    /// narrow for both, under the doc's 1100 px or where the thread would drop under its minimum,
+    /// it floats over the thread's right side with a shadow. It slides open and shut on the
+    /// panel spring, and its left edge is a handle.
+    pub(super) fn inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let live = match &self.phase {
+            Phase::Live(live) => Some(live),
+            _ => None,
+        };
+        let widths = resize::widths(cx);
+        let sidebar = frame::sidebar_shown(widths, resize::rail(cx));
+        let viewport = f32::from(window.viewport_size().width);
+        let place = frame::placement(viewport, sidebar, widths.inspector);
+        let open = resize::inspector_open(live.is_some() && self.review_open, window, cx);
+        let shown = resize::open_width(place.width, open);
+        let live = live.filter(|_| shown > SHUT)?;
+        let p = self.palette;
+        let edge = &self.inspector_edge;
+        let handle = resize::handle(Panel::Inspector, p, edge, place.width, place.limit, window);
+        // The panel keeps its full width and is pinned to the frame's right edge, so opening
+        // slides it in from the side instead of reflowing what is inside.
+        let column = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .justify_end()
+            .h_full()
+            .w(px(shown))
+            .overflow_hidden()
+            .child(self.review_panel(live, cx).w(px(place.width)))
+            .child(handle);
+        Some(column.when(place.floating, |column| {
+            column
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .shadow(drop_shadows(&p.shadow))
+        }))
+    }
+
+    fn review_panel(&self, live: &Live, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
         let pane = match self.tab {
             Tab::Changes => self.changes(live, cx),
@@ -60,11 +107,8 @@ impl SessionView {
             .flex()
             .flex_col()
             .flex_none()
-            .w(px(layout::INSPECTOR))
             .h_full()
             .bg(rgb(pane_fill(p)))
-            .border_l_1()
-            .border_color(rgb(p.border))
             .child(inspector::tab_bar(self.tabs.clone()))
             .child(
                 div()

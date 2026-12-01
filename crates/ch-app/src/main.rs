@@ -10,6 +10,7 @@ mod composer_card;
 mod copy;
 mod driver;
 mod first_run;
+mod frame;
 mod gallery;
 mod inspector;
 mod launch;
@@ -20,6 +21,7 @@ mod panels;
 mod parts;
 mod preflight;
 mod reply_rows;
+mod resize;
 mod ring;
 mod seg;
 mod session_row;
@@ -85,6 +87,7 @@ fn main() {
             return;
         }
 
+        resize::init(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(size(px(1280.0), px(800.0)), cx)),
             window_min_size: Some(size(px(960.0), px(600.0))),
@@ -143,8 +146,8 @@ struct Shell {
     first_run: Option<(Entity<FirstRunView>, Vec<Subscription>)>,
     /// Settings was opened from a setup step, so saving goes back to that step.
     back_to_setup: bool,
-    /// The sidebar is folded to its rail of icons.
-    rail: bool,
+    /// The handle on the sidebar's edge, a stop for Tab so the arrow keys can move it.
+    sidebar_edge: FocusHandle,
     /// Held by the whole window, so the shortcuts work while nothing inside it has focus.
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
@@ -233,7 +236,7 @@ impl Shell {
             settings,
             first_run,
             back_to_setup: false,
-            rail: false,
+            sidebar_edge: cx.focus_handle().tab_stop(true),
             focus,
             _subscriptions: subscriptions,
         }
@@ -344,8 +347,8 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, _: &ShowSettings, _, cx| {
                 shell.show(Screen::Settings, cx);
             }))
-            .on_action(cx.listener(|shell, _: &ToggleSidebar, _, cx| {
-                shell.toggle_sidebar(cx);
+            .on_action(cx.listener(|_, _: &ToggleSidebar, _, cx| {
+                Shell::toggle_sidebar(cx);
             }))
             .on_action(cx.listener(|shell, _: &ToggleInspector, _, cx| {
                 // Only the session screen has an inspector to open.

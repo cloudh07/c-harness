@@ -262,6 +262,13 @@ Notable changes to C-Harness. The format follows
   Checkpoints says when checkpoints are off instead of showing nothing. Land stays under the tabs
   on every tab and takes at most half the panel's height. `--gallery-page=inspector` shows the
   board's change and a cut patch in both themes.
+- `ch-app`: the sidebar and the inspector resize. Drag the edge between a panel and the thread,
+  or Tab to it and press the arrow keys to move it 10 px at a time; Home and End go to the
+  narrowest and widest, and a double-click puts it back. The sidebar takes 200 to 360 px and the
+  inspector 280 to 480 px, and the thread always keeps 480 px. Both widths are kept in
+  `layout.json` in the app's local data folder and come back at the next start. Below 1100 px of
+  window, or when the thread would drop under 480 px, the inspector floats over the right of the
+  thread with a shadow instead of taking a column. It slides open and shut on the smooth spring.
 - `ch-app`: the session's top bar as the board draws it. It leads with the session's mark (the
   Working cells while it runs, the ring only while it starts, a plug once the runner is gone),
   then the title and a muted status word such as `Not started`, `Running` or `Disconnected`. A

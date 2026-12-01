@@ -30,8 +30,8 @@ use ch_ui::tokens::layout;
 use ch_vault::{SecretName, Vault};
 use gpui_kit::base::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Context, Entity, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Subscription, Task, Window, div, px,
+    AnyWindowHandle, AppContext, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, Render, Styled, Subscription, Task, Window, div, px,
 };
 
 use crate::composer_card;
@@ -122,6 +122,8 @@ pub struct SessionView {
     prompt: Entity<TextareaState>,
     message: Option<Message>,
     review_open: bool,
+    /// The inspector's left edge, a stop for Tab so the arrow keys can move it.
+    inspector_edge: FocusHandle,
     /// The inspector's tabs, and the pane they picked.
     tabs: Entity<Segmented>,
     tab: Tab,
@@ -206,6 +208,7 @@ impl SessionView {
             prompt,
             message: None,
             review_open: true,
+            inspector_edge: cx.focus_handle().tab_stop(true),
             tabs,
             tab: Tab::default(),
             parsed: inspector::Parsed::default(),
@@ -698,10 +701,7 @@ fn write_transcript(session: &str, text: &str) -> Result<String, String> {
 
 impl Render for SessionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = match &self.phase {
-            Phase::Live(live) if self.review_open => Some(self.review_panel(live, cx)),
-            _ => None,
-        };
+        let inspector = self.inspector(window, cx);
         let main = div()
             .flex()
             .flex_col()
@@ -726,12 +726,13 @@ impl Render for SessionView {
         div()
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(Self::on_stop_run))
+            .relative()
             .flex()
             .flex_1()
             .min_w_0()
             .h_full()
             .child(main)
-            .children(panel)
+            .children(inspector)
     }
 }
 

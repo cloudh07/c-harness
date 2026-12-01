@@ -319,6 +319,13 @@ pub fn sessions_dir() -> Option<PathBuf> {
     dirs::data_local_dir().map(|dir| dir.join(APP_DIR).join("sessions"))
 }
 
+/// Where the panel widths are kept: `<local data dir>/c-harness/layout.json`. They are the
+/// machine's, not settings, and a file of their own keeps the settings screen's saves from writing
+/// over a width dragged meanwhile.
+pub fn layout_path() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|dir| dir.join(APP_DIR).join("layout.json"))
+}
+
 /// Where per-turn usage is kept: `<local data dir>/c-harness/usage`.
 pub fn usage_dir() -> Option<PathBuf> {
     dirs::data_local_dir().map(|dir| dir.join(APP_DIR).join("usage"))
@@ -354,13 +361,17 @@ pub fn load(path: &Path) -> Result<Settings, LoadError> {
     }
 }
 
-/// Write through a sibling temp file and rename, so a crash never leaves half a file.
 pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
-    let dir = path.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "settings path has no parent")
-    })?;
+    write_json(path, settings)
+}
+
+/// Write through a sibling temp file and rename, so a crash never leaves half a file.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no parent"))?;
     fs::create_dir_all(dir)?;
-    let text = serde_json::to_string_pretty(settings).map_err(io::Error::other)?;
+    let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, text)?;
     fs::rename(&tmp, path)
