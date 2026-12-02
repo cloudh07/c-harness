@@ -95,6 +95,14 @@ impl Widths {
         }
     }
 
+    /// The width chosen for `panel`.
+    pub fn of(self, panel: Panel) -> f32 {
+        match panel {
+            Panel::Sidebar => self.sidebar,
+            Panel::Inspector => self.inspector,
+        }
+    }
+
     /// These widths with `panel` back at its default, which a double-click on its handle asks for.
     pub fn reset(self, panel: Panel) -> Self {
         self.with(panel, panel.default_width())
@@ -149,20 +157,35 @@ pub fn nudged(panel: Panel, shown: f32, nudge: Nudge, limit: f32) -> f32 {
     panel.clamp(width, limit)
 }
 
-/// A drag in progress: where the pointer was when it began, how wide the panel showed then, and
-/// the most room the window leaves it.
+/// Closer than this, two edge positions draw on the same pixel.
+const SAME_EDGE: f32 = 0.01;
+
+/// The width to keep once a drag or a key has taken `panel`'s edge from `shown` to `moved`. A
+/// narrow window can show a panel narrower than `chosen`; a move that leaves the edge where it
+/// showed keeps that choice, so pushing against the window's cap never forgets the wider width.
+pub fn kept(chosen: f32, shown: f32, moved: f32) -> f32 {
+    if (moved - shown).abs() < SAME_EDGE {
+        chosen
+    } else {
+        moved
+    }
+}
+
+/// A drag in progress: where the pointer was when it began, how wide the panel showed then and
+/// was chosen to be, and the most room the window leaves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grab {
     pub panel: Panel,
     pub from_x: f32,
     pub from_width: f32,
+    pub chosen: f32,
     pub limit: f32,
 }
 
 impl Grab {
-    /// The width with the pointer at `x`. It follows the pointer's travel from where the drag
-    /// began, so the few pixels a press must move before it counts as a drag never make the edge
-    /// jump to the pointer.
+    /// The width to keep with the pointer at `x`. It follows the pointer's travel from where the
+    /// drag began, so the few pixels a press must move before it counts as a drag never make the
+    /// edge jump to the pointer, and an edge that ends where it showed keeps the chosen width.
     pub fn width_at(self, x: f32) -> f32 {
         let travel = x - self.from_x;
         let grown = if self.panel.grows_rightward() {
@@ -170,7 +193,8 @@ impl Grab {
         } else {
             -travel
         };
-        self.panel.clamp(self.from_width + grown, self.limit)
+        let moved = self.panel.clamp(self.from_width + grown, self.limit);
+        kept(self.chosen, self.from_width, moved)
     }
 }
 
@@ -357,6 +381,7 @@ mod tests {
             panel: Panel::Sidebar,
             from_x: 250.0,
             from_width: 248.0,
+            chosen: 248.0,
             limit: ROOMY,
         };
         assert_eq!(grab.width_at(250.0), 248.0, "no travel, no jump");
@@ -371,11 +396,56 @@ mod tests {
             panel: Panel::Inspector,
             from_x: 1000.0,
             from_width: 340.0,
+            chosen: 340.0,
             limit: 400.0,
         };
         assert_eq!(grab.width_at(950.0), 390.0);
         assert_eq!(grab.width_at(900.0), 400.0);
         assert_eq!(grab.width_at(1100.0), 280.0);
+    }
+
+    #[test]
+    fn an_edge_left_where_it_showed_keeps_the_chosen_width() {
+        assert_eq!(kept(480.0, 360.0, 360.0), 480.0);
+        assert_eq!(kept(480.0, 360.0, 360.001), 480.0);
+        assert_eq!(kept(480.0, 360.0, 350.0), 350.0);
+        assert_eq!(kept(300.0, 300.0, 310.0), 310.0);
+    }
+
+    #[test]
+    fn each_panel_reads_its_own_width() {
+        let widths = Widths {
+            sidebar: 300.0,
+            inspector: 400.0,
+        };
+        assert_eq!(widths.of(Panel::Sidebar), 300.0);
+        assert_eq!(widths.of(Panel::Inspector), 400.0);
+    }
+
+    /// A 1200 px window caps the inspector at 360 while the person chose 480.
+    #[test]
+    fn dragging_against_the_windows_cap_keeps_the_wider_choice() {
+        let grab = Grab {
+            panel: Panel::Inspector,
+            from_x: 840.0,
+            from_width: 360.0,
+            chosen: 480.0,
+            limit: 360.0,
+        };
+        assert_eq!(grab.width_at(840.0), 480.0, "a press with no travel");
+        assert_eq!(grab.width_at(700.0), 480.0, "pushed wider than the cap");
+        assert_eq!(grab.width_at(850.0), 350.0, "narrowed: a new choice");
+    }
+
+    #[test]
+    fn a_key_against_the_windows_cap_keeps_the_wider_choice() {
+        let shown = 360.0;
+        for nudge in [Nudge::Left, Nudge::End] {
+            let moved = nudged(Panel::Inspector, shown, nudge, 360.0);
+            assert_eq!(kept(480.0, shown, moved), 480.0, "{nudge:?}");
+        }
+        let moved = nudged(Panel::Inspector, shown, Nudge::Right, 360.0);
+        assert_eq!(kept(480.0, shown, moved), 350.0);
     }
 
     #[test]

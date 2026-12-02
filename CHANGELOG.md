@@ -521,6 +521,11 @@ Notable changes to C-Harness. The format follows
 
 ### Fixed
 
+- `ch-app`: a panel edge pushed against the window's cap, by a drag or a key, keeps the wider
+  width you chose instead of saving the capped one, so the inspector comes back to that width
+  once the window is wide enough again. A drag released outside the window is now saved when the
+  next drag starts, and a run with no config folder says on stderr that panel widths are not
+  kept.
 - `ch-app`: buttons on a card, a callout, the inspector or a code block now leave their focus
   ring's gap in that fill instead of the window's. In both themes the gap showed as a band of
   the wrong colour between the button and its ring, and a button with no fill of its own, such

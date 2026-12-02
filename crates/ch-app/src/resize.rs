@@ -83,7 +83,11 @@ impl Columns {
 
 /// Reads the widths the last run kept. Call once, before the first window opens.
 pub fn init(cx: &mut App) {
-    let (columns, err) = Columns::opened(settings::layout_path());
+    let path = settings::layout_path();
+    if path.is_none() {
+        eprintln!("c-harness: no config folder, so the panel widths are not kept between runs");
+    }
+    let (columns, err) = Columns::opened(path);
     if let Some(err) = err {
         eprintln!("c-harness: kept the default panel widths: {err}");
     }
@@ -184,11 +188,16 @@ pub fn handle(
         .inside(edge)
         .with_appearance(look(p, keyboard))
         .on_drag(Edge, move |_, _, window, cx| {
+            // A release outside the window may never reach the handle, so the last drag is
+            // ended and written here if it was not.
+            persist(cx);
             let from_x = f32::from(window.mouse_position().x);
-            cx.default_global::<Columns>().grab = Some(Grab {
+            let columns = cx.default_global::<Columns>();
+            columns.grab = Some(Grab {
                 panel,
                 from_x,
                 from_width: width,
+                chosen: columns.widths.of(panel),
                 limit,
             });
             cx.new(|_| Dragged)
@@ -227,7 +236,9 @@ fn follow(panel: Panel, event: &DragMoveEvent<Edge>, window: &mut Window, cx: &m
 }
 
 /// An arrow, Home or End on the focused handle. Other keys, and any key held with a modifier, go
-/// on to whatever else listens.
+/// on to whatever else listens. Every press that changes a width writes the file, a held key's
+/// repeats included: the file is a few bytes, and nothing is left unwritten if the app closes
+/// with the key still down.
 fn nudge(
     panel: Panel,
     width: f32,
@@ -243,7 +254,9 @@ fn nudge(
     let Some(nudge) = Nudge::from_key(&keys.key) else {
         return;
     };
-    set_width(panel, frame::nudged(panel, width, nudge, limit), cx);
+    let chosen = widths(cx).of(panel);
+    let moved = frame::nudged(panel, width, nudge, limit);
+    set_width(panel, frame::kept(chosen, width, moved), cx);
     persist(cx);
     cx.stop_propagation();
     window.refresh();
@@ -323,6 +336,7 @@ mod tests {
             panel: Panel::Sidebar,
             from_x: 0.0,
             from_width: 248.0,
+            chosen: 248.0,
             limit: 900.0,
         });
         let writes = Cell::new(0);
@@ -389,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn the_widths_a_drag_leaves_come_back_on_the_next_run() {
+    fn written_widths_come_back_on_the_next_run() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("layout.json");
         let mut columns = kept_at(&path);

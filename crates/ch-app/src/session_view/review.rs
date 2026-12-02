@@ -55,8 +55,9 @@ const CHECKPOINTS_OFF: &str = "Checkpoints are off for this session.";
 impl SessionView {
     /// The inspector in its frame. Docked, it is a column beside the thread; in a window too
     /// narrow for both, under the doc's 1100 px or where the thread would drop under its minimum,
-    /// it floats over the thread's right side with a shadow. It slides open and shut on the
-    /// panel spring, and its left edge is a handle.
+    /// it floats over the thread's right side with a shadow. While the session is live it slides
+    /// open and shut on the panel spring; once the session stops being live it goes at once. Its
+    /// left edge is a handle.
     pub(super) fn inspector(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let live = match &self.phase {
             Phase::Live(live) => Some(live),

@@ -148,15 +148,18 @@ fn start() -> Layout {
 }
 
 /// The scroll area as `transcript` drives it: GPUI moves the offset on a scroll and clamps
-/// it at the next layout, and a following view is put back at the end on every frame.
+/// it at the next layout, a following view is put back at the end on every frame, and a
+/// reading view is held by the anchor. The session is live throughout.
 struct View {
     top: f32,
     mode: Mode,
+    /// The layout of the last frame, which the anchor measures from.
+    shown: Layout,
 }
 
 impl View {
-    fn at(top: f32, mode: Mode) -> Self {
-        View { top, mode }
+    fn at(top: f32, mode: Mode, shown: Layout) -> Self {
+        View { top, mode, shown }
     }
 
     fn frame(&mut self, layout: Layout) {
@@ -165,11 +168,16 @@ impl View {
         } else {
             self.top.clamp(0.0, layout.max_top())
         };
+        self.shown = layout;
     }
 
-    /// More output arrived. It changes the layout only: leaving the end and coming back are the
+    /// More output arrived. While reading, the anchor moves the offset before the scroll area
+    /// clamps it, as `Anchored` does in prepaint. Leaving the end and coming back are the
     /// reader's to do.
     fn output(&mut self, layout: Layout) {
+        if reading(true, self.mode) {
+            self.top = -held_offset(-self.top, &rows(self.shown), &rows(layout));
+        }
         self.frame(layout);
     }
 
@@ -188,41 +196,44 @@ impl View {
 
 #[test]
 fn following_keeps_new_output_in_view() {
-    let mut view = View::at(start().max_top(), Mode::Following);
+    let mut view = View::at(start().max_top(), Mode::Following, start());
     for layout in replay() {
         view.output(layout);
         assert!(view.sees_end(layout));
     }
 }
 
+/// The reader stops above the reply, so everything the replay adds lands below them, where
+/// the anchor has nothing to hold against and the view must not move at all.
 #[test]
 fn scrolling_up_keeps_the_view_still_and_offers_the_way_back() {
     let layouts = replay();
-    let mut view = View::at(start().max_top(), Mode::Following);
+    let mut view = View::at(start().max_top(), Mode::Following, start());
     view.output(layouts[0]);
     view.scroll(3.0 * LINE, layouts[0]);
     let reading_at = view.top;
-    assert_eq!(view.mode, Mode::Reading);
+    assert!(reading_at < EARLIER, "the reader is above the reply");
+    assert!(reading(true, view.mode), "Jump to latest is offered");
     for layout in &layouts[1..] {
         view.output(*layout);
         assert_px(view.top, reading_at, "the reader's place");
+        assert!(
+            reading(true, view.mode),
+            "new output leaves Jump to latest offered"
+        );
     }
-    assert_eq!(
-        view.mode,
-        Mode::Reading,
-        "new output leaves the reader reading"
-    );
     let last = *layouts.last().expect("a fixture");
+    assert!(!view.sees_end(last), "the end has grown out of view");
     view.mode = view.mode.next(Event::Latest);
     view.frame(last);
     assert!(view.sees_end(last));
-    assert_eq!(view.mode, Mode::Following);
+    assert!(!reading(true, view.mode));
 }
 
 #[test]
 fn scrolling_back_to_the_end_follows_again() {
     let layouts = replay();
-    let mut view = View::at(start().max_top(), Mode::Following);
+    let mut view = View::at(start().max_top(), Mode::Following, start());
     view.output(layouts[0]);
     view.scroll(3.0 * LINE, layouts[0]);
     view.output(layouts[1]);
@@ -235,9 +246,11 @@ fn scrolling_back_to_the_end_follows_again() {
     }
 }
 
+/// A resume resets the follow with the event Jump to latest sends, so a view left reading at
+/// the top comes back to the end and stays there while the thread loads.
 #[test]
-fn a_resumed_session_opens_at_its_end() {
-    let mut view = View::at(0.0, Mode::Reading);
+fn jump_to_latest_from_the_top_keeps_the_end_in_view() {
+    let mut view = View::at(0.0, Mode::Reading, start());
     view.mode = view.mode.next(Event::Latest);
     let layouts = replay();
     for layout in &layouts {
@@ -267,18 +280,15 @@ fn rows(layout: Layout) -> Vec<Row> {
     ]
 }
 
-/// The anchor moves the offset before the scroll area clamps it, as `Anchored` does in
-/// prepaint.
 #[test]
 fn reply_growth_above_the_reader_leaves_them_in_place() {
     let layouts = replay();
     let before = layouts[TOOL_DONE];
-    let mut view = View::at(before.tools_at() + LINE, Mode::Reading);
+    let mut view = View::at(before.tools_at() + LINE, Mode::Reading, before);
     view.frame(before);
     let card_before = before.tools_at() - view.top;
     let after = layouts[TOOL_DONE + 1];
     assert!(after.reply > before.reply);
-    view.top = -held_offset(-view.top, &rows(before), &rows(after));
     view.output(after);
     assert_px(
         after.tools_at() - view.top,

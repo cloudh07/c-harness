@@ -20,7 +20,9 @@ const AT_END: f32 = 24.0;
 const JUMP_FADE: Duration = Duration::from_millis(180);
 const JUMP_LABEL: &str = "Jump to latest";
 
-/// New output never changes the mode: only the person leaves the end, and only they come back.
+/// New output never changes the mode: only the person leaves the end. They come back with Jump,
+/// End or a scroll to the end, and the view also goes back to the end when they send a prompt or
+/// resume, or when a restore reloads the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Following,
