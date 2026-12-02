@@ -3,11 +3,13 @@
 
 use ch_ui::Palette;
 use ch_ui::tokens::layout;
+use gpui_kit::base::ResizeHandleState;
 use gpui_kit::{Div, IntoElement, ParentElement, Stateful, Styled, div, px, rgb};
 
-use super::{figure, side};
+use super::{caption, figure, side};
 use crate::button_look::Shown;
 use crate::inspector::{self, CUT_SHORT, TAB_LABELS};
+use crate::resize;
 use crate::seg;
 use crate::view_model::{DiffTotals, patch_files};
 use crate::widgets::eyebrow;
@@ -118,6 +120,51 @@ fn panel(p: Palette, tabs: &'static str, body: impl IntoElement) -> Div {
         .child(body)
 }
 
+/// The handle on the inspector's left edge in each look it has, named as the caption names them.
+const HANDLE_LOOKS: [(&str, bool, ResizeHandleState); 4] = [
+    ("At rest", false, ResizeHandleState::Idle),
+    ("Under the pointer", false, ResizeHandleState::Hovered),
+    ("Dragged", false, ResizeHandleState::Dragging),
+    ("Keyboard focus", true, ResizeHandleState::Idle),
+];
+/// How much of the thread and of the inspector each handle specimen shows on either side.
+const STUB_WIDTH: f32 = 56.0;
+const STUB_HEIGHT: f32 = 64.0;
+
+/// One handle between a stub of the thread and a stub of the inspector, with its look's name.
+fn handle_specimen(p: Palette, (name, keyboard, state): (&str, bool, ResizeHandleState)) -> Div {
+    let (color, thickness) = resize::line(p, keyboard, state);
+    let stub = |fill: u32| div().w(px(STUB_WIDTH)).h(px(STUB_HEIGHT)).bg(rgb(fill));
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .flex()
+                .border_1()
+                .border_color(rgb(p.border))
+                .child(stub(p.bg))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(thickness))
+                        .h(px(STUB_HEIGHT))
+                        .bg(rgb(color)),
+                )
+                .child(stub(p.surface)),
+        )
+        .child(caption(p, name.to_owned()))
+}
+
+fn handles(p: Palette) -> Div {
+    HANDLE_LOOKS
+        .into_iter()
+        .fold(div().flex().gap_4(), |row, look| {
+            row.child(handle_specimen(p, look))
+        })
+}
+
 pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
     let board = patch_files(BOARD);
     let cut = patch_files(&cut_patch());
@@ -142,6 +189,13 @@ pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
             ),
             "A cut patch: git's stat counts five files and the patch stops after two. A card \
              stops at 40 lines and an image says it is binary",
+        ))
+        .child(figure(
+            p,
+            handles(p),
+            "The handle on the inspector's left edge, the sidebar's right edge alike. The board \
+             draws no handle; these are the doc's frame items, a 1 px line firmer under the \
+             pointer and while dragged, 2 px in the accent with keyboard focus",
         ))
 }
 
@@ -193,5 +247,26 @@ mod tests {
             ]
         );
         assert!(usize::try_from(CUT_TOTALS.files).unwrap() > files.len());
+    }
+
+    /// Two looks drawn alike would make one of the specimen's four states say nothing.
+    #[test]
+    fn each_handle_look_draws_a_different_line_in_both_themes() {
+        for p in [ch_ui::LIGHT, ch_ui::DARK] {
+            let lines: Vec<(u32, u32)> = HANDLE_LOOKS
+                .iter()
+                .map(|&(_, keyboard, state)| {
+                    let (color, thickness) = resize::line(p, keyboard, state);
+                    (color, thickness.to_bits())
+                })
+                .collect();
+            for (i, line) in lines.iter().enumerate() {
+                assert!(
+                    !lines[i + 1..].contains(line),
+                    "{} looks like a later state",
+                    HANDLE_LOOKS[i].0
+                );
+            }
+        }
     }
 }

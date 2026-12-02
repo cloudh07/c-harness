@@ -264,7 +264,8 @@ fn nudge(
 
 /// The colour and thickness of a handle's line: the accent at 2 px under keyboard focus, the
 /// focus grey while pressed or dragged, the strong line under the pointer, the plain one at rest.
-fn line(p: Palette, keyboard: bool, state: ResizeHandleState) -> (u32, f32) {
+/// The gallery draws its handle specimen from this too.
+pub fn line(p: Palette, keyboard: bool, state: ResizeHandleState) -> (u32, f32) {
     if keyboard {
         return (p.accent, FOCUS_LINE);
     }

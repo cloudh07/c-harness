@@ -269,6 +269,8 @@ Notable changes to C-Harness. The format follows
   `layout.json` in the app's local data folder and come back at the next start. Below 1100 px of
   window, or when the thread would drop under 480 px, the inspector floats over the right of the
   thread with a shadow instead of taking a column. It slides open and shut on the smooth spring.
+  The edge is a 1 px line that firms up under the pointer and while dragged, and turns into a
+  2 px accent line with keyboard focus; `--gallery-page=inspector` shows all four looks.
 - `ch-app`: the session's top bar as the board draws it. It leads with the session's mark (the
   Working cells while it runs, the ring only while it starts, a plug once the runner is gone),
   then the title and a muted status word such as `Not started`, `Running` or `Disconnected`. A
