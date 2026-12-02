@@ -193,9 +193,11 @@ pub(super) fn column(id: &'static str, p: Palette) -> Stateful<Div> {
         .child(figure(
             p,
             handles(p),
-            "The handle on the inspector's left edge, the sidebar's right edge alike. The board \
-             draws no handle; these are the doc's frame items, a 1 px line firmer under the \
-             pointer and while dragged, 2 px in the accent with keyboard focus",
+            "The handle on the inspector's left edge; the sidebar's right edge takes the same \
+             looks. The board draws no handle, so these follow the doc's frame items: a 1 px \
+             line, a stronger grey under the pointer, the focus grey while pressed or dragged, \
+             and a 2 px accent line with keyboard focus. In the app the line sits on the \
+             panel's edge, not between two stubs",
         ))
 }
 

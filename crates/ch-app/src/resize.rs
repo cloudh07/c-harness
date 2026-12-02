@@ -79,6 +79,35 @@ impl Columns {
         self.saved = self.widths;
         Ok(())
     }
+
+    /// Starts a drag of `panel`'s edge with the pointer at `from_x`, the panel placed at `width`.
+    /// A release outside the window may not reach the handle (not checked in GPUI), so a drag
+    /// still open is ended and written first. The grab keeps the width the user chose, which a
+    /// narrow window can show narrower than it is.
+    fn grab(
+        &mut self,
+        panel: Panel,
+        (from_x, width, limit): (f32, f32, f32),
+        write: impl FnOnce(&Path, Widths) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let written = self.persist(write);
+        self.grab = Some(Grab {
+            panel,
+            from_x,
+            from_width: width,
+            chosen: self.widths.of(panel),
+            limit,
+        });
+        written
+    }
+
+    /// Moves `panel`'s edge a key's worth from `width`, where it is placed. A key that cannot move
+    /// the edge, against the window's cap, keeps the width the user chose.
+    fn nudge(&mut self, panel: Panel, width: f32, nudge: Nudge, limit: f32) {
+        let moved = frame::nudged(panel, width, nudge, limit);
+        let kept = frame::kept(self.widths.of(panel), width, moved);
+        self.widths = self.widths.with(panel, kept);
+    }
 }
 
 /// Reads the widths the last run kept. Call once, before the first window opens.
@@ -92,6 +121,12 @@ pub fn init(cx: &mut App) {
         eprintln!("c-harness: kept the default panel widths: {err}");
     }
     cx.set_global(columns);
+    // A drag the app quits in the middle of has had no release to write it.
+    cx.on_app_quit(|cx| {
+        persist(cx);
+        async {}
+    })
+    .detach();
 }
 
 /// The widths the user chose. Before `init`, as in the gallery, the defaults.
@@ -148,10 +183,14 @@ fn set_width(panel: Panel, width: f32, cx: &mut App) {
     columns.widths = columns.widths.with(panel, width);
 }
 
-fn persist(cx: &mut App) {
-    if let Err(err) = cx.default_global::<Columns>().persist(frame::save) {
+fn report(written: io::Result<()>) {
+    if let Err(err) = written {
         eprintln!("c-harness: could not save the panel widths: {err}");
     }
+}
+
+fn persist(cx: &mut App) {
+    report(cx.default_global::<Columns>().persist(frame::save));
 }
 
 /// What a drag carries. Which panel it moves is in the grab, set when the drag begins.
@@ -188,18 +227,9 @@ pub fn handle(
         .inside(edge)
         .with_appearance(look(p, keyboard))
         .on_drag(Edge, move |_, _, window, cx| {
-            // A release outside the window may never reach the handle, so the last drag is
-            // ended and written here if it was not.
-            persist(cx);
             let from_x = f32::from(window.mouse_position().x);
             let columns = cx.default_global::<Columns>();
-            columns.grab = Some(Grab {
-                panel,
-                from_x,
-                from_width: width,
-                chosen: columns.widths.of(panel),
-                limit,
-            });
+            report(columns.grab(panel, (from_x, width, limit), frame::save));
             cx.new(|_| Dragged)
         })
         .on_drag_move::<Edge>(move |event, window, cx| follow(panel, event, window, cx))
@@ -254,9 +284,8 @@ fn nudge(
     let Some(nudge) = Nudge::from_key(&keys.key) else {
         return;
     };
-    let chosen = widths(cx).of(panel);
-    let moved = frame::nudged(panel, width, nudge, limit);
-    set_width(panel, frame::kept(chosen, width, moved), cx);
+    cx.default_global::<Columns>()
+        .nudge(panel, width, nudge, limit);
     persist(cx);
     cx.stop_propagation();
     window.refresh();
@@ -411,6 +440,72 @@ mod tests {
         moved(&mut columns);
         columns.persist(frame::save).unwrap();
         assert_eq!(kept_at(&path).widths.sidebar, 300.0);
+    }
+
+    /// The inspector chosen at its widest, in a window that leaves it only 400 px.
+    fn capped(path: &Path) -> Columns {
+        let mut columns = kept_at(path);
+        columns.widths = columns.widths.with(Panel::Inspector, 480.0);
+        columns.saved = columns.widths;
+        columns
+    }
+
+    #[test]
+    fn a_key_against_the_window_cap_keeps_the_wider_width() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut columns = capped(&dir.path().join("layout.json"));
+        columns.nudge(Panel::Inspector, 400.0, Nudge::End, 400.0);
+        assert_eq!(columns.widths.inspector, 480.0);
+    }
+
+    #[test]
+    fn a_key_that_moves_the_edge_keeps_where_it_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut columns = capped(&dir.path().join("layout.json"));
+        columns.nudge(Panel::Inspector, 400.0, Nudge::Right, 400.0);
+        assert_eq!(columns.widths.inspector, 400.0 - frame::STEP);
+    }
+
+    #[test]
+    fn a_grab_writes_the_open_drag_and_keeps_the_chosen_width() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut columns = capped(&dir.path().join("layout.json"));
+        columns.widths = columns.widths.with(Panel::Sidebar, 300.0);
+        let writes = Cell::new(0);
+        columns
+            .grab(Panel::Inspector, (900.0, 400.0, 400.0), |_, widths| {
+                assert_eq!(widths.sidebar, 300.0);
+                writes.set(writes.get() + 1);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(writes.get(), 1, "the drag left open is written first");
+        assert_eq!(
+            columns.grab,
+            Some(Grab {
+                panel: Panel::Inspector,
+                from_x: 900.0,
+                from_width: 400.0,
+                chosen: 480.0,
+                limit: 400.0,
+            })
+        );
+    }
+
+    #[test]
+    fn a_grab_starts_even_when_the_open_drag_could_not_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut columns = capped(&dir.path().join("layout.json"));
+        columns.widths = columns.widths.with(Panel::Sidebar, 300.0);
+        let grabbed = columns.grab(Panel::Sidebar, (10.0, 300.0, 360.0), |_, _| {
+            Err(io::Error::other("disk full"))
+        });
+        assert!(grabbed.is_err());
+        assert!(
+            columns
+                .grab
+                .is_some_and(|grab| grab.panel == Panel::Sidebar)
+        );
     }
 
     #[test]

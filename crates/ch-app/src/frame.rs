@@ -157,7 +157,7 @@ pub fn nudged(panel: Panel, shown: f32, nudge: Nudge, limit: f32) -> f32 {
     panel.clamp(width, limit)
 }
 
-/// Closer than this, two edge positions draw on the same pixel.
+/// Closer than a hundredth of a pixel, two edge positions are taken as the same.
 const SAME_EDGE: f32 = 0.01;
 
 /// The width to keep once a drag or a key has taken `panel`'s edge from `shown` to `moved`. A
