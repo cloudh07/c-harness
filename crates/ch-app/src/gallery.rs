@@ -37,6 +37,10 @@
 //! state a session goes through, from not started to disconnected, [`top_bar`]. With
 //! `--gallery-page=inspector` it shows the inspector with its tabs over the Changes tab, the
 //! board's change read into file cards and a cut patch, [`inspector`].
+//!
+//! With `--gallery-tour=<path>` both columns of the page scroll down a window at a time on their
+//! own, and each stop is written to the path, so a page taller than the window can be captured
+//! without touching it, [`tour`].
 
 mod activity;
 mod approval;
@@ -52,6 +56,7 @@ mod rows;
 mod states;
 mod thread_lines;
 mod top_bar;
+mod tour;
 mod trace;
 mod traces;
 
@@ -61,8 +66,8 @@ use ch_ui::ring::{LG, MD, SM};
 use ch_ui::{DARK, LIGHT, Palette, tokens};
 use gpui_kit::{
     AnyView, App, AppContext, Context, Div, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, Result, SharedString, Stateful, StatefulInteractiveElement, Styled, TitlebarOptions,
-    Window, WindowBounds, WindowOptions, div, px, rgb, size,
+    Render, Result, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, Styled, Task,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, div, px, rgb, size,
 };
 
 use crate::assets::Icon;
@@ -83,6 +88,8 @@ const PAGE_PREFIX: &str = "--gallery-page=";
 
 const WIDTH: f32 = 1366.0;
 const HEIGHT: f32 = 768.0;
+/// The two columns of a page, light on the left and dark on the right, by the id each is given.
+const THEMES: [(&str, Palette); 2] = [("light", LIGHT), ("dark", DARK)];
 /// A narrow column, where a line that names work in flight wraps.
 const NARROW: f32 = 288.0;
 /// The board's spacing for figures: across and down between figures, between a figure and its
@@ -154,6 +161,7 @@ pub fn open(cx: &mut App) -> Result<()> {
         cx.set_reduce_motion(true);
     }
     let trace = trace::target(std::env::args()).map(|path| record(path, cx));
+    let tour = tour::target(std::env::args());
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::centered(size(px(WIDTH), px(HEIGHT)), cx)),
         titlebar: Some(TitlebarOptions {
@@ -169,12 +177,16 @@ pub fn open(cx: &mut App) -> Result<()> {
             });
             let morph = [LIGHT, DARK].map(|p| cx.new(|cx| cells::StateMorph::new(p, cx)));
             let rows = [LIGHT, DARK].map(|p| cx.new(|_| rows::LiveList::new(p)));
+            let scroll = [ScrollHandle::new(), ScrollHandle::new()];
+            let tour = tour.map(|path| tour::run(path, scroll.clone(), cx));
             Gallery {
                 trace,
                 page,
                 live,
                 morph,
                 rows,
+                scroll,
+                _tour: tour,
             }
         })
     })
@@ -217,89 +229,57 @@ struct Gallery {
     /// A list of session rows in each theme, light then dark, that can be clicked on the row
     /// page.
     rows: [Entity<rows::LiveList>; 2],
+    /// Where each column, light then dark, is scrolled to, so the tour can move them.
+    scroll: [ScrollHandle; 2],
+    /// The tour, when the command line asked for one. Dropping it ends the tour.
+    _tour: Option<Task<()>>,
+}
+
+impl Gallery {
+    /// The page's column in theme `side` of [`THEMES`].
+    fn column(&self, side: usize, reduce_motion: bool) -> Stateful<Div> {
+        let (id, p) = THEMES[side];
+        match self.page {
+            Page::Rings => column(id, p),
+            Page::Buttons => buttons::column(id, p),
+            Page::Parts => parts::column(id, p),
+            Page::Colors => colors::column(id, p, reduce_motion),
+            Page::Cells => cells::column(
+                id,
+                p,
+                AnyView::from(self.morph[side].clone()),
+                reduce_motion,
+            ),
+            Page::States => {
+                states::column(id, p, AnyView::from(self.live[side].clone()), reduce_motion)
+            }
+            Page::Rows => {
+                rows::column(id, p, AnyView::from(self.rows[side].clone()), reduce_motion)
+            }
+            Page::Lines => thread_lines::column(id, p, reduce_motion),
+            Page::Activity => activity::column(id, p, reduce_motion),
+            Page::Traces => traces::column(id, p, reduce_motion),
+            Page::Reply => reply::column(id, p, reduce_motion),
+            Page::Approval => approval::column(id, p),
+            Page::Composer => composer::column(id, p),
+            Page::TopBar => top_bar::column(id, p, reduce_motion),
+            Page::Inspector => inspector::column(id, p),
+        }
+    }
 }
 
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let window = div().flex().size_full().text_sm();
-        match (&self.trace, self.page) {
-            (Some(trace), _) => window.child(bench(LIGHT, trace.clone(), trace.drawn())),
-            (None, Page::Rings) => window
-                .child(column("light", LIGHT))
-                .child(column("dark", DARK)),
-            (None, Page::Buttons) => window
-                .child(buttons::column("light", LIGHT))
-                .child(buttons::column("dark", DARK)),
-            (None, Page::Parts) => window
-                .child(parts::column("light", LIGHT))
-                .child(parts::column("dark", DARK)),
-            (None, Page::Colors) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(colors::column("light", LIGHT, reduce_motion))
-                    .child(colors::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Cells) => {
-                let reduce_motion = cx.reduce_motion();
-                let [light, dark] = self.morph.clone().map(AnyView::from);
-                window
-                    .child(cells::column("light", LIGHT, light, reduce_motion))
-                    .child(cells::column("dark", DARK, dark, reduce_motion))
-            }
-            (None, Page::States) => {
-                let reduce_motion = cx.reduce_motion();
-                let [light, dark] = self.live.clone().map(AnyView::from);
-                window
-                    .child(states::column("light", LIGHT, light, reduce_motion))
-                    .child(states::column("dark", DARK, dark, reduce_motion))
-            }
-            (None, Page::Rows) => {
-                let reduce_motion = cx.reduce_motion();
-                let [light, dark] = self.rows.clone().map(AnyView::from);
-                window
-                    .child(rows::column("light", LIGHT, light, reduce_motion))
-                    .child(rows::column("dark", DARK, dark, reduce_motion))
-            }
-            (None, Page::Lines) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(thread_lines::column("light", LIGHT, reduce_motion))
-                    .child(thread_lines::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Activity) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(activity::column("light", LIGHT, reduce_motion))
-                    .child(activity::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Traces) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(traces::column("light", LIGHT, reduce_motion))
-                    .child(traces::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Reply) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(reply::column("light", LIGHT, reduce_motion))
-                    .child(reply::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Approval) => window
-                .child(approval::column("light", LIGHT))
-                .child(approval::column("dark", DARK)),
-            (None, Page::Composer) => window
-                .child(composer::column("light", LIGHT))
-                .child(composer::column("dark", DARK)),
-            (None, Page::TopBar) => {
-                let reduce_motion = cx.reduce_motion();
-                window
-                    .child(top_bar::column("light", LIGHT, reduce_motion))
-                    .child(top_bar::column("dark", DARK, reduce_motion))
-            }
-            (None, Page::Inspector) => window
-                .child(inspector::column("light", LIGHT))
-                .child(inspector::column("dark", DARK)),
+        if let Some(trace) = &self.trace {
+            return window.child(bench(LIGHT, trace.clone(), trace.drawn()));
         }
+        let reduce_motion = cx.reduce_motion();
+        let [light, dark] = [0, 1].map(|side| {
+            self.column(side, reduce_motion)
+                .track_scroll(&self.scroll[side])
+        });
+        window.child(light).child(dark)
     }
 }
 

@@ -131,7 +131,7 @@ pub(super) fn target(mut args: impl Iterator<Item = String>) -> Option<PathBuf> 
 
 /// Puts `text` at `path` whole: written beside it first, then moved over what is there, so a
 /// bench stopped in the middle of a write leaves the record before it.
-fn write_over(path: &Path, text: &str) -> io::Result<()> {
+pub(super) fn write_over(path: &Path, text: &str) -> io::Result<()> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".part");
     let beside = PathBuf::from(beside);
