@@ -198,3 +198,16 @@ pub fn log<'a>(p: Palette, lines: impl Iterator<Item = &'a str>) -> Option<Div> 
         lines[start..].join("\n"),
     )))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A warning asks the person to act; an error says the run itself went wrong.
+    #[test]
+    fn only_a_failure_a_person_can_clear_is_a_warning() {
+        assert_eq!(failure_kind(FailureKind::NeedsHuman), Callout::Warning);
+        assert_eq!(failure_kind(FailureKind::Transient), Callout::Error);
+        assert_eq!(failure_kind(FailureKind::Permanent), Callout::Error);
+    }
+}
