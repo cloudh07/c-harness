@@ -28,6 +28,7 @@ mod session_row;
 mod session_view;
 mod settings;
 mod settings_view;
+mod shortcuts;
 mod sidebar;
 mod thread_rows;
 mod top_bar;
@@ -39,12 +40,11 @@ use ch_ui::{DARK, LIGHT, Palette};
 // The `Action` derive behind `actions!` names its paths through `gpui`.
 use gpui_kit::gpui;
 use gpui_kit::{
-    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, Render, Styled, Subscription, TitlebarOptions, Window, WindowAppearance,
-    WindowBounds, WindowOptions, application, div, px, rgb, size,
+    AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, Styled, Subscription, TitlebarOptions, Window, WindowAppearance, WindowBounds,
+    WindowOptions, application, div, px, rgb, size,
 };
 
-use crate::composer_card::StopRun;
 use crate::first_run::{FirstRunView, SetupDone, UseVerify};
 use crate::session_view::{OpenSettings, SessionView};
 use crate::settings::{Settings, ThemePref};
@@ -59,14 +59,7 @@ gpui::actions!(
 fn main() {
     application().with_assets(assets::Assets).run(|cx| {
         gpui_kit::init(cx);
-        // "secondary" is the command key on macOS and control elsewhere, as the hints print it.
-        cx.bind_keys([
-            KeyBinding::new("secondary-n", NewSession, None),
-            KeyBinding::new("secondary-,", ShowSettings, None),
-            KeyBinding::new("secondary-b", ToggleSidebar, None),
-            KeyBinding::new("secondary-i", ToggleInspector, None),
-            KeyBinding::new("escape", StopRun, Some(session_view::KEY_CONTEXT)),
-        ]);
+        shortcuts::bind(cx);
         // The name notifications are shown under. On Windows the first notification of a run
         // also registers it for the current user, under HKCU\Software\Classes\AppUserModelId.
         cx.set_app_identity("c-harness", "C-Harness");

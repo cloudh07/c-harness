@@ -523,6 +523,11 @@ Notable changes to C-Harness. The format follows
 
 ### Fixed
 
+- `ch-app`: the app opens again. Its shortcuts (`secondary-n`, `secondary-,`, `secondary-b`,
+  `secondary-i`) are now read against the OS it runs on, where `secondary` is command on macOS
+  and control elsewhere; read without one they stopped the app with a panic before its first
+  window, the gallery included. A shortcut that cannot be bound is reported on stderr and left
+  out instead.
 - `ch-app`: a panel edge pushed against the window's cap, by a drag or a key, keeps the wider
   width you chose instead of saving the capped one, so the inspector comes back to that width
   once the window is wide enough again. A drag whose release never reached the handle is saved
