@@ -471,7 +471,8 @@ fn verify_waits_until_the_agent_is_done() {
 }
 
 /// Since the question card a select that is not an approval waits for the person. Before it,
-/// the driver answered such a select no. A dialog no card can show is still answered no.
+/// the driver answered such a select no. A dialog no card can show is still answered no, and an
+/// `ask` no card can read is skipped.
 #[test]
 fn a_select_that_is_not_an_approval_waits_as_a_question() {
     let mut rig = Rig::new();
@@ -512,7 +513,8 @@ fn a_select_that_is_not_an_approval_waits_as_a_question() {
 
     let unshown = [
         json!({"type":"extension_ui_request","id":"ui_8","method":"ask",
-            "questions":[{"id":"q1","question":"Which file?","options":[{"label":"a"}]}]}),
+            "questions":[{"id":"q1","question":"Which file?","options":[{"label":"a"}]},
+                {"id":"q1","question":"Which line?","options":[]}]}),
         json!({"type":"extension_ui_request","id":"ui_9","method":"form","title":"Sign up"}),
         json!({"type":"extension_ui_request","id":"ui_10","method":"select","title":"Pick"}),
     ];
@@ -553,6 +555,56 @@ fn a_secret_answer_reaches_omp_but_not_the_transcript() {
         "the secret answer was recorded"
     );
     assert!(transcript.contains(ch_core::MASK));
+}
+
+/// An `ask` waits for the person like any question, and its answers reach omp and the record.
+#[test]
+fn an_ask_waits_and_is_answered_with_one_answer_per_question() {
+    let mut rig = Rig::new();
+    rig.driver
+        .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
+    rig.say(&json!({"type":"ready"}));
+    rig.pump_until("the prompt", |_, sent| sent.len() == 3);
+    rig.say(&json!({"type":"extension_ui_request","id":"ui_9","method":"ask","questions":[
+        {"id":"db","question":"Which database?","options":[{"label":"Postgres"},{"label":"SQLite"}]},
+        {"id":"features","question":"Which features?","options":[{"label":"Auth"},{"label":"Search"}],
+            "multi":true},
+    ]}));
+    rig.pump_until("the question", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
+    assert_eq!(rig.sent().len(), 3, "the ask was answered for the person");
+    let one = ch_core::AskAnswer {
+        picked: [1].into(),
+        typed: String::new(),
+    };
+    assert_eq!(
+        rig.driver
+            .answer_question("ui_9", &QuestionAnswer::Ask(vec![one.clone()])),
+        Err("that answer does not fit this question".to_string())
+    );
+    let both = ch_core::AskAnswer {
+        picked: [0, 1].into(),
+        typed: " Export ".into(),
+    };
+    rig.driver
+        .answer_question("ui_9", &QuestionAnswer::Ask(vec![one, both]))
+        .unwrap();
+    rig.pump_until("the answers", |_, sent| sent.len() == 4);
+    let answers = json!([
+        {"id":"db","selectedOptions":["SQLite"]},
+        {"id":"features","selectedOptions":["Auth","Search"],"customInput":"Export"},
+    ]);
+    assert_eq!(
+        rig.sent()[3],
+        json!({"type":"extension_ui_response","id":"ui_9","answers":answers})
+    );
+    assert_eq!(rig.driver.session().pending_questions(), []);
+    assert!(
+        rig.driver
+            .transcript()
+            .contains(r#""customInput":"Export""#)
+    );
 }
 
 #[test]

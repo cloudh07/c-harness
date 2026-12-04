@@ -11,14 +11,20 @@
 //! ```
 //!
 //! and any of them can be answered with `cancelled: true`. A `select` titled `Allow tool:` is a
-//! tool approval and belongs to [`ApprovalRequest`]. omp's `ask` tool offers a free-text answer
-//! as a last option; picking it makes omp follow up with an `editor` dialog, which arrives here
-//! as the next question.
+//! tool approval and belongs to [`ApprovalRequest`].
+//!
+//! omp's `ask` tool asks in one of two ways. A host that turned on `set_ask_dialog` gets the
+//! whole set of questions as one `ask` dialog, read in [`ask`]. Any other host gets a `select` per
+//! question with a free-text last option, and picking that makes omp follow up with an `editor`
+//! dialog, which arrives here as the next question. Skipping either way stops the agent's run.
+
+mod ask;
 
 use std::fmt;
 
 use serde_json::{Value, json};
 
+pub use self::ask::{AskAnswer, AskItem};
 use crate::approval::ApprovalRequest;
 use crate::redact::MASK;
 
@@ -46,9 +52,11 @@ pub enum QuestionKind {
         prefill: Option<String>,
         secret: bool,
     },
+    /// omp's `ask` dialog: these questions, answered together.
+    Ask(Vec<AskItem>),
 }
 
-/// One option of a [`QuestionKind::Choose`] question.
+/// One option of a [`QuestionKind::Choose`] question or of an [`AskItem`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     /// The exact label omp offered, which is also the answer it expects back.
@@ -65,7 +73,10 @@ pub enum QuestionAnswer {
     No,
     /// Typed text, for a question that takes text.
     Text(String),
-    /// No answer. omp reads it as a cancel: a choice or text comes back empty, a confirm as no.
+    /// One answer per question of an `ask`, in its order.
+    Ask(Vec<AskAnswer>),
+    /// No answer. omp reads it as a cancel: a choice or text comes back empty, a confirm as no,
+    /// and omp's `ask` tool, either way it asked, stops the agent's run.
     Skip,
 }
 
@@ -77,6 +88,7 @@ impl fmt::Debug for QuestionAnswer {
             Self::Yes => f.write_str("Yes"),
             Self::No => f.write_str("No"),
             Self::Text(_) => f.write_str("Text(..)"),
+            Self::Ask(answers) => f.debug_tuple("Ask").field(answers).finish(),
             Self::Skip => f.write_str("Skip"),
         }
     }
@@ -87,8 +99,15 @@ impl fmt::Debug for QuestionAnswer {
 pub enum AnswerError {
     /// A pick past the last option.
     NotOffered,
-    /// An answer of the wrong kind, such as text for a choice.
+    /// An answer of the wrong kind, such as text for a choice, or a count of `ask` answers that
+    /// is not the count of its questions.
     WrongKind,
+    /// More than one answer to an `ask` question that takes one: two options, or an option and
+    /// typed words.
+    OneAnswer,
+    /// Nothing picked or typed for an `ask` question that takes one answer. omp stops the run when
+    /// a lone question comes back empty; the card asks for an answer to every such question.
+    Unanswered,
 }
 
 impl fmt::Display for AnswerError {
@@ -96,6 +115,8 @@ impl fmt::Display for AnswerError {
         f.write_str(match self {
             Self::NotOffered => "that option is not one the question offers",
             Self::WrongKind => "that answer does not fit this question",
+            Self::OneAnswer => "that question takes only one answer",
+            Self::Unanswered => "that question needs an answer",
         })
     }
 }
@@ -122,14 +143,23 @@ impl fmt::Debug for Reply {
 impl QuestionRequest {
     /// Reads a question out of an omp frame.
     ///
-    /// `None` for a tool approval, a `cancel`, a dialog this crate has no answer for (`ask`,
-    /// `form`), and a `select` without a full list of string options, since no pick could
-    /// answer it. The driver cancels those so omp does not wait on them.
+    /// `None` for a tool approval, a `cancel`, a dialog this crate has no answer for, a `select`
+    /// without a full list of string options, and an `ask` no answer could satisfy. The driver
+    /// cancels those so omp does not wait on them.
     pub fn parse(frame: &Value) -> Option<Self> {
         if frame.get("type")?.as_str()? != UI_REQUEST {
             return None;
         }
         let id = frame.get("id")?.as_str().filter(|id| !id.is_empty())?;
+        let method = frame.get("method")?.as_str()?;
+        if method == "ask" {
+            let items = ask::items(frame)?;
+            return Some(Self {
+                id: id.to_owned(),
+                title: ask::title(&items),
+                kind: QuestionKind::Ask(items),
+            });
+        }
         let title = frame.get("title")?.as_str()?;
         let text = |key: &str| {
             frame
@@ -138,7 +168,7 @@ impl QuestionRequest {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
         };
-        let kind = match frame.get("method")?.as_str()? {
+        let kind = match method {
             "select" if ApprovalRequest::parse(frame).is_none() => {
                 QuestionKind::Choose(choices(frame)?)
             }
@@ -170,7 +200,8 @@ impl QuestionRequest {
         &self.id
     }
 
-    /// The question as omp worded it. Written by the agent, so it is untrusted text.
+    /// The question as omp worded it, written by the agent, so untrusted text. An `ask` with
+    /// more than one question has none of its own, so this says how many it has.
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -198,6 +229,7 @@ impl QuestionRequest {
             (QuestionAnswer::Yes, QuestionKind::Confirm { .. }) => json!({ "confirmed": true }),
             (QuestionAnswer::No, QuestionKind::Confirm { .. }) => json!({ "confirmed": false }),
             (QuestionAnswer::Text(text), QuestionKind::Text { .. }) => json!({ "value": text }),
+            (QuestionAnswer::Ask(answers), QuestionKind::Ask(items)) => ask::reply(items, answers)?,
             _ => return Err(AnswerError::WrongKind),
         };
         let mut frame = json!({ "type": UI_RESPONSE, "id": self.id });

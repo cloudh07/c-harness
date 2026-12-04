@@ -73,7 +73,7 @@ const OUTBOUND: &[(&str, Keep)] = &[
     ("abort", Keep::Fields(&["type", "id"])),
     (
         "extension_ui_response",
-        Keep::Fields(&["type", "id", "value", "confirmed", "cancelled"]),
+        Keep::Fields(&["type", "id", "value", "confirmed", "answers", "cancelled"]),
     ),
     ("ch_start", Keep::Fields(&["type", "session"])),
     (
@@ -275,6 +275,24 @@ mod tests {
         let answer = json!({"type":"extension_ui_response","id":"ui_3","confirmed":false});
         let record = Transcript::new().outgoing(0, &answer).expect("recorded");
         assert_eq!(frame_of(&record), answer);
+    }
+
+    /// An `ask` answer is kept whole, and a key typed into it is redacted like any kept string.
+    #[test]
+    fn an_ask_answer_keeps_its_answers_with_typed_words_redacted() {
+        let answer = json!({
+            "type": "extension_ui_response",
+            "id": "ui_9",
+            "answers": [
+                {"id": "db", "selectedOptions": ["SQLite"]},
+                {"id": "key", "selectedOptions": [], "customInput": format!("ANTHROPIC_API_KEY={FAKE_KEY}")},
+            ],
+        });
+        let record = Transcript::new().outgoing(0, &answer).expect("recorded");
+        assert!(!record.contains("FAKEFAKE"), "{record}");
+        let kept = frame_of(&record);
+        assert_eq!(kept["answers"][0], answer["answers"][0]);
+        assert_eq!(kept["answers"][1]["id"], "key");
     }
 
     #[test]

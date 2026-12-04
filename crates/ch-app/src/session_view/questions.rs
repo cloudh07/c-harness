@@ -62,7 +62,10 @@ impl SessionView {
     /// Does what button `act` on question `id`'s card says.
     pub(crate) fn question_act(&mut self, id: &str, act: Act, cx: &mut Context<Self>) {
         let answer = match act {
-            Act::Send => self.drafts.answer_of(id, cx),
+            Act::Send => open(&self.phase)
+                .iter()
+                .find(|request| request.id() == id)
+                .and_then(|request| self.drafts.answer_of(request, cx)),
             Act::Yes => Some(QuestionAnswer::Yes),
             Act::No => Some(QuestionAnswer::No),
             Act::Skip => Some(QuestionAnswer::Skip),
@@ -72,15 +75,16 @@ impl SessionView {
         }
     }
 
-    /// Picks option `at` on question `id` and brings focus to its card, so the keys answer it.
+    /// Picks option `at` of question `question` on dialog `id` (0 on any card but an `ask`) and
+    /// brings focus to its card, so the keys answer it.
     pub(crate) fn pick_option(
         &mut self,
         id: &str,
-        at: usize,
+        picked: (usize, usize),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(focus) = self.drafts.pick(id, at) {
+        if let Some(focus) = self.drafts.pick(id, picked, window, cx) {
             window.focus(&focus, cx);
         }
         cx.notify();
@@ -107,28 +111,32 @@ impl SessionView {
         let Some(at) = picked else {
             return false;
         };
-        self.pick_option(id, at, window, cx);
+        self.pick_option(id, (0, at), window, cx);
         true
     }
 
-    /// Follows the text field of question `id`: Enter sends, and the card redraws as the text
-    /// and the focus change.
+    /// Follows the text field of question `question` on dialog `id`: Enter sends, and the card
+    /// redraws as the text and the focus change.
     pub(crate) fn on_question_field(
         &mut self,
         id: &str,
+        question: usize,
         event: &InputEvent,
         cx: &mut Context<Self>,
     ) {
         match event {
             InputEvent::PressEnter { shift: false, .. } => self.question_act(id, Act::Send, cx),
             InputEvent::PressEnter { .. } => {}
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                self.drafts.note_typed(id, question, cx);
+                cx.notify();
+            }
             InputEvent::Focus => {
-                self.drafts.note_focus(id, true);
+                self.drafts.note_focus(id, question, true);
                 cx.notify();
             }
             InputEvent::Blur => {
-                self.drafts.note_focus(id, false);
+                self.drafts.note_focus(id, question, false);
                 cx.notify();
             }
         }

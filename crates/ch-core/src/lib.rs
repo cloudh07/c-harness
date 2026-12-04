@@ -37,7 +37,9 @@ pub use outbound::{
     Control, Evidence, OMP_VERSION_SEEN, OUTBOUND, OUTBOUND_SUMMARY, Outbound, STARTUP_HOSTS,
     evidence_note, outbound_markdown,
 };
-pub use question::{AnswerError, Choice, QuestionAnswer, QuestionKind, QuestionRequest, Reply};
+pub use question::{
+    AnswerError, AskAnswer, AskItem, Choice, QuestionAnswer, QuestionKind, QuestionRequest, Reply,
+};
 pub use redact::{MASK, redact_secrets};
 pub use risk::{Assessment, Risk, classify};
 pub use secret_shape::{holds_provider_secret, secret_kind};

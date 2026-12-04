@@ -5,7 +5,12 @@
 //! pick from a list, a yes or no, or a line of text. The card reads top down: the Question chip
 //! and the question, then the options, the message or the field, then the answers. It never
 //! takes focus when it appears, so a key meant for the prompt never answers it. A click on an
-//! option, or on the field, brings focus to the card; Tab reaches it as well.
+//! option, or on the field, brings focus to the card; Tab reaches it as well. omp's `ask`, one or
+//! more questions answered together, is drawn by [`ask`].
+
+mod ask;
+
+pub use self::ask::{Asked, placeholder as ask_placeholder};
 
 use ch_core::{Choice, QuestionAnswer, QuestionKind, QuestionRequest, SessionState};
 use ch_ui::tokens::TextStyle;
@@ -20,7 +25,7 @@ use gpui_kit::{
 };
 
 use crate::approval_card::{frame, top, why_line};
-use crate::assets::Icon;
+use crate::assets::{Icon, icon};
 use crate::parts::{chip, kbd, status_lead};
 use crate::session_view::SessionView;
 use crate::thread_rows::typed;
@@ -39,6 +44,9 @@ const RADIO_BOX: f32 = 16.0;
 const RADIO: f32 = 14.0;
 const RADIO_RING: f32 = 1.5;
 const RADIO_RING_PICKED: f32 = 4.5;
+/// A checkbox's corners, and the tick drawn in it once picked.
+const CHECK_RADIUS: f32 = 4.0;
+const CHECK_TICK: f32 = 10.0;
 /// The type an option's description is set in.
 const DESCRIPTION: TextStyle = TextStyle {
     size: 12.0,
@@ -94,16 +102,34 @@ fn answers(kind: &QuestionKind, can_send: bool) -> Vec<(Act, Tone, &'static str,
             (Act::Send, Tone::Primary, "Send answer", can_send),
             (Act::Skip, Tone::Plain, "Skip question", true),
         ],
+        // omp stops the agent's run when an `ask` is skipped, so the button says so.
+        QuestionKind::Ask(items) => {
+            let send = if items.len() == 1 {
+                "Send answer"
+            } else {
+                "Send answers"
+            };
+            vec![
+                (Act::Send, Tone::Primary, send, can_send),
+                (Act::Skip, Tone::Plain, "Skip and stop the run", true),
+            ]
+        }
     }
 }
 
-/// The option number key `key` picks on `request`, when it is one of its first nine.
+/// The option number key `key` picks on `request`, when it is one of its first nine. An `ask`
+/// takes number keys only when it asks one question.
 pub fn key_pick(key: &str, request: &QuestionRequest) -> Option<usize> {
-    let QuestionKind::Choose(choices) = request.kind() else {
-        return None;
+    let options = match request.kind() {
+        QuestionKind::Choose(choices) => choices.len(),
+        QuestionKind::Ask(items) => match items.as_slice() {
+            [only] => only.options.len(),
+            _ => return None,
+        },
+        QuestionKind::Confirm { .. } | QuestionKind::Text { .. } => return None,
     };
     let number: usize = key.parse().ok()?;
-    (1..=choices.len().min(KEYED))
+    (1..=options.min(KEYED))
         .contains(&number)
         .then(|| number - 1)
 }
@@ -119,19 +145,34 @@ pub fn settled_line(
         QuestionAnswer::Pick(index) => {
             let label = match request.kind() {
                 QuestionKind::Choose(choices) => choices.get(*index).map(|c| c.label.as_str()),
-                QuestionKind::Confirm { .. } | QuestionKind::Text { .. } => None,
+                QuestionKind::Confirm { .. } | QuestionKind::Text { .. } | QuestionKind::Ask(_) => {
+                    None
+                }
             };
-            let words = label.map_or_else(
-                || format!("Answered by you, {at}"),
-                |label| format!("Answered by you, {at}: {label}"),
-            );
-            (Icon::Check, words)
+            (Icon::Check, answered(at, label))
+        }
+        QuestionAnswer::Ask(given) => {
+            let named = match request.kind() {
+                QuestionKind::Ask(items) => ask::named(items, given),
+                QuestionKind::Choose(_)
+                | QuestionKind::Confirm { .. }
+                | QuestionKind::Text { .. } => None,
+            };
+            (Icon::Check, answered(at, named.as_deref()))
         }
         QuestionAnswer::Yes => (Icon::Check, format!("Answered yes by you, {at}")),
         QuestionAnswer::No => (Icon::Check, format!("Answered no by you, {at}")),
-        QuestionAnswer::Text(_) => (Icon::Check, format!("Answered by you, {at}")),
+        QuestionAnswer::Text(_) => (Icon::Check, answered(at, None)),
         QuestionAnswer::Skip => (Icon::X, format!("Skipped by you, {at}")),
     }
+}
+
+/// An answered line, naming what was picked when there is something to name.
+fn answered(at: &str, named: Option<&str>) -> String {
+    named.map_or_else(
+        || format!("Answered by you, {at}"),
+        |named| format!("Answered by you, {at}: {named}"),
+    )
 }
 
 /// What the card shows of the person's answer so far.
@@ -144,17 +185,20 @@ pub struct Face {
     pub field: Option<AnyElement>,
     /// Whether the field has focus, so its edge shows it.
     pub field_focused: bool,
+    /// Each question's answer so far, on an `ask`.
+    pub asked: Vec<Asked>,
     pub reduce_motion: bool,
 }
 
 /// The card for `request` as `face` has it, its buttons made to answer by `on_button` and its
-/// options made to pick by `on_row`. A button that cannot be pressed gets no handler.
+/// options made to pick by `on_row`, which gets the question's place and the option's (the
+/// question is 0 on any card but an `ask`). A button that cannot be pressed gets no handler.
 pub fn card_face(
     p: Palette,
     request: &QuestionRequest,
     face: Face,
     on_button: &impl Fn(Button, Act) -> Button,
-    on_row: &impl Fn(Stateful<Div>, usize) -> Stateful<Div>,
+    on_row: &impl Fn(Stateful<Div>, usize, usize) -> Stateful<Div>,
 ) -> Div {
     let id = request.id();
     let lead = status_lead(
@@ -172,6 +216,7 @@ pub fn card_face(
         QuestionKind::Text { secret, .. } => face
             .field
             .map(|field| field_box(p, field, *secret, face.field_focused)),
+        QuestionKind::Ask(items) => Some(ask::questions(p, id, items, face.asked, on_row)),
     };
     let secret = request.is_secret().then(|| {
         typed(div(), tokens::text::META)
@@ -211,12 +256,21 @@ fn options(
     id: &str,
     choices: &[Choice],
     picked: Option<usize>,
-    on_row: &impl Fn(Stateful<Div>, usize) -> Stateful<Div>,
+    on_row: &impl Fn(Stateful<Div>, usize, usize) -> Stateful<Div>,
 ) -> Div {
     let rows = choices.iter().enumerate().map(|(at, choice)| {
-        let row = option_row(p, id, at, choice, picked == Some(at));
-        on_row(row, at)
+        let picked = picked == Some(at);
+        let row = row_frame(p, format!("question-option-{id}-{at}"), at, picked)
+            .child(mark(p, picked, false))
+            .child(row_words(p, choice))
+            .children((at < KEYED).then(|| kbd(p, (at + 1).to_string())));
+        on_row(row, 0, at)
     });
+    option_list(p, rows)
+}
+
+/// The box a question's options sit in, one under the next.
+fn option_list(p: Palette, rows: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -227,26 +281,10 @@ fn options(
         .children(rows)
 }
 
-/// One option: its radio, its label over its description, and its number key.
-fn option_row(p: Palette, id: &str, at: usize, choice: &Choice, picked: bool) -> Stateful<Div> {
-    let description = choice.description.as_ref().map(|text| {
-        typed(div(), DESCRIPTION)
-            .text_color(rgb(p.text_muted))
-            .child(text.clone())
-    });
-    let words = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .child(
-            typed(div(), tokens::text::UI)
-                .text_color(rgb(p.text))
-                .child(choice.label.clone()),
-        )
-        .children(description);
+/// The row option `at` sits in, element `id`, before its mark, words and key go in.
+fn row_frame(p: Palette, id: String, at: usize, picked: bool) -> Stateful<Div> {
     div()
-        .id(SharedString::from(format!("question-option-{id}-{at}")))
+        .id(SharedString::from(id))
         .flex()
         .items_start()
         .gap(px(ROW_GAP))
@@ -256,9 +294,44 @@ fn option_row(p: Palette, id: &str, at: usize, choice: &Choice, picked: bool) ->
         .when(at > 0, |row| row.border_t_1().border_color(rgb(p.border)))
         .when(picked, |row| row.bg(rgb(p.hover)))
         .hover(move |s| s.bg(rgb(p.hover)))
-        .child(radio(p, picked))
-        .child(words)
-        .children((at < KEYED).then(|| kbd(p, (at + 1).to_string())))
+}
+
+/// An option's label over its description.
+fn row_words(p: Palette, choice: &Choice) -> Div {
+    let description = choice.description.as_ref().map(|text| {
+        typed(div(), DESCRIPTION)
+            .text_color(rgb(p.text_muted))
+            .child(text.clone())
+    });
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(
+            typed(div(), tokens::text::UI)
+                .text_color(rgb(p.text))
+                .child(choice.label.clone()),
+        )
+        .children(description)
+}
+
+/// What marks an option picked: a radio where one answer is wanted, a checkbox where several
+/// are. Its column is a line of type high, so it sits level with the label.
+fn mark(p: Palette, picked: bool, multi: bool) -> Div {
+    let shape = if multi {
+        checkbox(p, picked)
+    } else {
+        radio(p, picked)
+    };
+    div()
+        .flex_none()
+        .w(px(RADIO_BOX))
+        .h(px(tokens::text::UI.line))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(shape)
 }
 
 /// The radio as two circles, the ring the outer one's fill showing round the inner one.
@@ -269,27 +342,40 @@ fn radio(p: Palette, picked: bool) -> Div {
         (RADIO_RING, p.border_strong)
     };
     div()
-        .flex_none()
-        .w(px(RADIO_BOX))
-        .h(px(tokens::text::UI.line))
+        .size(px(RADIO))
+        .rounded_full()
+        .bg(rgb(color))
         .flex()
         .items_center()
         .justify_center()
         .child(
             div()
-                .size(px(RADIO))
+                .size(px(RADIO - 2.0 * ring))
                 .rounded_full()
-                .bg(rgb(color))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .size(px(RADIO - 2.0 * ring))
-                        .rounded_full()
-                        .bg(rgb(p.elevated)),
-                ),
+                .bg(rgb(p.elevated)),
         )
+}
+
+/// The checkbox: filled with a tick once picked, else a ring drawn the way the radio's is.
+fn checkbox(p: Palette, picked: bool) -> Div {
+    let square = div()
+        .size(px(RADIO))
+        .rounded(px(CHECK_RADIUS))
+        .flex()
+        .items_center()
+        .justify_center();
+    if picked {
+        square
+            .bg(rgb(p.primary))
+            .child(icon(Icon::Check, px(CHECK_TICK), p.on_primary))
+    } else {
+        square.bg(rgb(p.border_strong)).child(
+            div()
+                .size(px(RADIO - 2.0 * RADIO_RING))
+                .rounded(px(CHECK_RADIUS - RADIO_RING))
+                .bg(rgb(p.elevated)),
+        )
+    }
 }
 
 /// The box round the text field. A secret is set in the mono face, as a key would be.
@@ -338,6 +424,11 @@ enum Field {
     /// Masked as it is typed.
     Secret(Entity<InputState>),
     Confirm,
+    /// Each question's answer so far, and the card's focus, which the number keys need.
+    Ask {
+        slots: Vec<ask::Slot>,
+        focus: FocusHandle,
+    },
 }
 
 impl Drafts {
@@ -373,32 +464,70 @@ impl Drafts {
             .map(|(_, d)| d)
     }
 
-    /// The answer question `id` would send now: the option picked, or the text typed when it
-    /// is not blank.
-    pub fn answer_of(&self, id: &str, cx: &App) -> Option<QuestionAnswer> {
-        match &self.get(id)?.field {
-            Field::Pick { at, .. } => at.map(QuestionAnswer::Pick),
-            Field::Text(state) => typed_answer(&state.read(cx).value()),
-            Field::Secret(state) => typed_answer(&state.read(cx).value()),
-            Field::Confirm => None,
-        }
+    /// The answer `request` would send now: the option picked, the text typed when it is not
+    /// blank, or each question's answer, once omp would take what is there.
+    pub fn answer_of(&self, request: &QuestionRequest, cx: &App) -> Option<QuestionAnswer> {
+        let answer = match &self.get(request.id())?.field {
+            Field::Pick { at, .. } => at.map(QuestionAnswer::Pick)?,
+            Field::Text(state) => typed_answer(&state.read(cx).value())?,
+            Field::Secret(state) => typed_answer(&state.read(cx).value())?,
+            Field::Confirm => return None,
+            Field::Ask { slots, .. } => {
+                QuestionAnswer::Ask(slots.iter().map(|slot| slot.answer(cx)).collect())
+            }
+        };
+        // ch-core decides what omp takes, so the card never keeps a second copy of the rule.
+        request.reply(&answer).is_ok().then_some(answer)
     }
 
-    /// Picks option `at` on question `id`, giving back the card's focus.
-    pub fn pick(&mut self, id: &str, at: usize) -> Option<FocusHandle> {
+    /// Picks option `at` of question `question` on dialog `id` (the question is 0 on any card
+    /// but an `ask`), giving back the card's focus.
+    pub fn pick(
+        &mut self,
+        id: &str,
+        (question, at): (usize, usize),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<FocusHandle> {
         match &mut self.get_mut(id)?.field {
             Field::Pick { at: picked, focus } => {
                 *picked = Some(at);
+                Some(focus.clone())
+            }
+            Field::Ask { slots, focus } => {
+                slots.get_mut(question)?.pick(at, window, cx);
                 Some(focus.clone())
             }
             Field::Text(_) | Field::Secret(_) | Field::Confirm => None,
         }
     }
 
-    /// Notes whether the field of question `id` has focus.
-    pub fn note_focus(&mut self, id: &str, focused: bool) {
-        if let Some(draft) = self.get_mut(id) {
-            draft.focused = focused;
+    /// Notes whether the field of question `question` on dialog `id` has focus.
+    pub fn note_focus(&mut self, id: &str, question: usize, focused: bool) {
+        let Some(draft) = self.get_mut(id) else {
+            return;
+        };
+        match &mut draft.field {
+            Field::Ask { slots, .. } => {
+                if let Some(slot) = slots.get_mut(question) {
+                    slot.note_focus(focused);
+                }
+            }
+            Field::Pick { .. } | Field::Text(_) | Field::Secret(_) | Field::Confirm => {
+                draft.focused = focused;
+            }
+        }
+    }
+
+    /// Notes words typed for question `question` on dialog `id`, which take the place of a
+    /// pick where one answer is wanted.
+    pub fn note_typed(&mut self, id: &str, question: usize, cx: &App) {
+        let slot = self.get_mut(id).and_then(|draft| match &mut draft.field {
+            Field::Ask { slots, .. } => slots.get_mut(question),
+            Field::Pick { .. } | Field::Text(_) | Field::Secret(_) | Field::Confirm => None,
+        });
+        if let Some(slot) = slot {
+            slot.note_typed(cx);
         }
     }
 }
@@ -419,7 +548,8 @@ pub fn placeholder_of(request: &QuestionRequest) -> String {
             placeholder: None, ..
         }
         | QuestionKind::Choose(_)
-        | QuestionKind::Confirm { .. } => TYPE_ANSWER.into(),
+        | QuestionKind::Confirm { .. }
+        | QuestionKind::Ask(_) => TYPE_ANSWER.into(),
     }
 }
 
@@ -431,6 +561,15 @@ impl Draft {
                 (Field::Pick { at: None, focus }, None)
             }
             QuestionKind::Confirm { .. } => (Field::Confirm, None),
+            QuestionKind::Ask(items) => {
+                let slots = items
+                    .iter()
+                    .enumerate()
+                    .map(|(at, item)| ask::Slot::new(item, (request.id(), at), window, cx))
+                    .collect();
+                let focus = cx.focus_handle().tab_stop(true);
+                (Field::Ask { slots, focus }, None)
+            }
             QuestionKind::Text {
                 placeholder: _,
                 prefill,
@@ -445,7 +584,7 @@ impl Draft {
                         .default_value(prefill)
                         .submit_on_enter(true)
                 });
-                let subscription = listen(&state, request.id(), window, cx);
+                let subscription = listen(&state, request.id(), 0, window, cx);
                 (Field::Secret(state), Some(subscription))
             }
             QuestionKind::Text {
@@ -462,7 +601,7 @@ impl Draft {
                         .auto_grow(1, FIELD_ROWS)
                         .submit_on_enter(true)
                 });
-                let subscription = listen(&state, request.id(), window, cx);
+                let subscription = listen(&state, request.id(), 0, window, cx);
                 (Field::Text(state), Some(subscription))
             }
         };
@@ -477,28 +616,36 @@ impl Draft {
         match &self.field {
             Field::Text(state) => Some(Textarea::new(state).into_any_element()),
             Field::Secret(state) => Some(Input::new(state).into_any_element()),
-            Field::Pick { .. } | Field::Confirm => None,
+            Field::Pick { .. } | Field::Confirm | Field::Ask { .. } => None,
         }
     }
 
     fn picked(&self) -> Option<usize> {
         match &self.field {
             Field::Pick { at, .. } => *at,
-            Field::Text(_) | Field::Secret(_) | Field::Confirm => None,
+            Field::Text(_) | Field::Secret(_) | Field::Confirm | Field::Ask { .. } => None,
+        }
+    }
+
+    fn asked(&self) -> Vec<Asked> {
+        match &self.field {
+            Field::Ask { slots, .. } => slots.iter().map(ask::Slot::asked).collect(),
+            Field::Pick { .. } | Field::Text(_) | Field::Secret(_) | Field::Confirm => Vec::new(),
         }
     }
 }
 
-/// Hands the field's events for question `id` to the session view.
+/// Hands the events of question `question`'s field on dialog `id` to the session view.
 fn listen<T: gpui_kit::EventEmitter<InputEvent>>(
     state: &Entity<T>,
     id: &str,
+    question: usize,
     window: &mut Window,
     cx: &mut Context<SessionView>,
 ) -> Subscription {
     let id = id.to_owned();
     cx.subscribe_in(state, window, move |this, _, event: &InputEvent, _, cx| {
-        this.on_question_field(&id, event, cx);
+        this.on_question_field(&id, question, event, cx);
     })
 }
 
@@ -539,9 +686,10 @@ fn live_card(
     let id = request.id().to_owned();
     let face = Face {
         picked: draft.picked(),
-        can_send: drafts.answer_of(&id, cx).is_some(),
+        can_send: drafts.answer_of(request, cx).is_some(),
         field: draft.element(),
         field_focused: draft.focused,
+        asked: draft.asked(),
         reduce_motion,
     };
     let on_button = |shown: Button, act: Act| {
@@ -552,23 +700,28 @@ fn live_card(
             }),
         )
     };
-    let on_row = |row: Stateful<Div>, at: usize| {
+    let on_row = |row: Stateful<Div>, question: usize, at: usize| {
         let id = id.clone();
         row.on_click(
             cx.listener(move |this: &mut SessionView, _: &ClickEvent, window, cx| {
-                this.pick_option(&id, at, window, cx);
+                this.pick_option(&id, (question, at), window, cx);
             }),
         )
     };
     let card = card_face(p, request, face, &on_button, &on_row);
-    let Field::Pick { focus, .. } = &draft.field else {
+    let (Field::Pick { focus, .. } | Field::Ask { focus, .. }) = &draft.field else {
         return card;
     };
     let ring = focused(p);
+    let held = focus.clone();
     card.track_focus(focus)
         .focus_visible(move |s| s.shadow(ring))
         .on_key_down(cx.listener(
             move |this: &mut SessionView, event: &KeyDownEvent, window, cx| {
+                // Keys typed into an `ask` field reach the card too: only its own focus answers.
+                if !held.is_focused(window) {
+                    return;
+                }
                 let keys = &event.keystroke;
                 if keys.modifiers.modified() {
                     return;
@@ -581,116 +734,4 @@ fn live_card(
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::*;
-
-    fn ask(params: &Value) -> QuestionRequest {
-        QuestionRequest::parse(params).expect("a question")
-    }
-
-    fn choose() -> QuestionRequest {
-        ask(&json!({
-            "type": "extension_ui_request",
-            "method": "select",
-            "id": "q-1",
-            "title": "Which database should the cache use?",
-            "options": ["SQLite", "Postgres", "Something else"],
-        }))
-    }
-
-    fn text(secret: bool) -> QuestionRequest {
-        let method = if secret { "input" } else { "editor" };
-        ask(&json!({
-            "type": "extension_ui_request",
-            "method": method,
-            "id": "q-2",
-            "title": "What should the branch be called?",
-            "secret": secret,
-        }))
-    }
-
-    #[test]
-    fn a_picked_option_is_named_in_its_line() {
-        let line = settled_line(&choose(), &QuestionAnswer::Pick(1), "14:02");
-        assert_eq!(
-            line,
-            (Icon::Check, "Answered by you, 14:02: Postgres".into())
-        );
-    }
-
-    #[test]
-    fn typed_text_never_reaches_the_line() {
-        let answer = QuestionAnswer::Text("hunter2".into());
-        let (_, words) = settled_line(&text(false), &answer, "09:15");
-        assert_eq!(words, "Answered by you, 09:15");
-        assert!(!words.contains("hunter2"));
-    }
-
-    #[test]
-    fn yes_no_and_skip_each_say_what_the_person_did() {
-        let request = choose();
-        let line = |answer| settled_line(&request, &answer, "10:00");
-        assert_eq!(line(QuestionAnswer::Yes).1, "Answered yes by you, 10:00");
-        assert_eq!(line(QuestionAnswer::No).1, "Answered no by you, 10:00");
-        assert_eq!(
-            line(QuestionAnswer::Skip),
-            (Icon::X, "Skipped by you, 10:00".into())
-        );
-    }
-
-    #[test]
-    fn a_pick_past_the_options_still_leaves_a_line() {
-        let line = settled_line(&choose(), &QuestionAnswer::Pick(7), "10:00");
-        assert_eq!(line.1, "Answered by you, 10:00");
-    }
-
-    #[test]
-    fn number_keys_pick_only_the_options_there_are() {
-        let request = choose();
-        assert_eq!(key_pick("1", &request), Some(0));
-        assert_eq!(key_pick("3", &request), Some(2));
-        assert_eq!(key_pick("4", &request), None, "only three options");
-        assert_eq!(key_pick("0", &request), None);
-        assert_eq!(key_pick("a", &request), None);
-        assert_eq!(key_pick("1", &text(false)), None, "not a list");
-    }
-
-    #[test]
-    fn every_kind_has_one_primary_answer_and_a_way_to_skip() {
-        let confirm = ask(&json!({
-            "type": "extension_ui_request",
-            "method": "confirm",
-            "id": "q-3",
-            "title": "Keep the old config?",
-            "message": "",
-        }));
-        for request in [choose(), text(false), text(true), confirm] {
-            let list = answers(request.kind(), true);
-            let primaries = list.iter().filter(|(_, tone, ..)| *tone == Tone::Primary);
-            assert_eq!(primaries.count(), 1, "{}", request.title());
-            assert!(list.iter().any(|(act, ..)| *act == Act::Skip));
-        }
-    }
-
-    #[test]
-    fn send_waits_for_an_answer_but_skip_never_does() {
-        let list = answers(choose().kind(), false);
-        assert_eq!(
-            list.iter()
-                .map(|(act, _, _, enabled)| (*act, *enabled))
-                .collect::<Vec<_>>(),
-            [(Act::Send, false), (Act::Skip, true)]
-        );
-    }
-
-    #[test]
-    fn only_spaces_is_no_answer_but_text_goes_as_typed() {
-        assert_eq!(typed_answer("   "), None);
-        assert_eq!(
-            typed_answer(" main "),
-            Some(QuestionAnswer::Text(" main ".into()))
-        );
-    }
-}
+mod tests;
