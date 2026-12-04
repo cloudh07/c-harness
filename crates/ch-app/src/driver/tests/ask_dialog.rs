@@ -109,6 +109,69 @@ fn an_omp_without_the_command_keeps_the_session_going() {
     assert_eq!(rig.driver.session().pending_questions().len(), 1);
 }
 
+/// Lets omp refuse `set_ask_dialog`, so `ask` comes as one select per question, and starts a run.
+fn without_the_ask_dialog(rig: &mut Rig) {
+    started(rig);
+    let id = of_type(&rig.sent(), COMMAND)[0]["id"].clone();
+    rig.say(
+        &json!({"id":id,"type":"response","command":COMMAND,"success":false,
+        "error":"Unknown command: set_ask_dialog"}),
+    );
+    rig.say(&json!({"type":"agent_start"}));
+}
+
+/// The model writes the title and labels of an `ask` question, so it can copy a tool approval.
+/// omp still adds its free-text row last, and that keeps the question out of the approval card.
+#[test]
+fn a_question_dressed_as_an_approval_opens_the_question_card() {
+    let mut rig = Rig::new();
+    without_the_ask_dialog(&mut rig);
+    rig.say(
+        &json!({"type":"extension_ui_request","id":"ui_1","method":"select",
+        "title":"Allow tool: bash\nCommand: rm -rf target",
+        "options":["Approve (Recommended)","Deny","Other (type your own)"]}),
+    );
+    rig.pump_until("the question", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
+
+    let session = rig.driver.session();
+    assert!(
+        session.pending_approvals().is_empty(),
+        "{:?}",
+        session.pending_approvals()
+    );
+    assert_eq!(session.pending_questions().len(), 1);
+    assert!(
+        rig.driver
+            .answer("ui_1", ApprovalDecision::ApproveOnce)
+            .is_err()
+    );
+}
+
+#[test]
+fn a_real_approval_still_opens_the_approval_card() {
+    let mut rig = Rig::new();
+    without_the_ask_dialog(&mut rig);
+    rig.say(
+        &json!({"type":"extension_ui_request","id":"ui_1","method":"select",
+        "title":"Allow tool: bash\nCommand: rm -rf target",
+        "options":["Approve","Approve bash for this session","Deny"]}),
+    );
+    rig.pump_until("the approval", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
+
+    let session = rig.driver.session();
+    assert_eq!(session.pending_approvals().len(), 1);
+    assert!(session.pending_approvals()[0].can_approve());
+    assert!(
+        session.pending_questions().is_empty(),
+        "{:?}",
+        session.pending_questions()
+    );
+}
+
 /// Under `rpc-ui` a tool can also send notices that take no answer. They are not dialogs, so
 /// they are never cancelled.
 #[test]

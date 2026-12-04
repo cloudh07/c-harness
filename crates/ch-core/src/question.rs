@@ -11,7 +11,8 @@
 //! ```
 //!
 //! and any of them can be answered with `cancelled: true`. A `select` titled `Allow tool:` is a
-//! tool approval and belongs to [`ApprovalRequest`].
+//! tool approval and belongs to [`ApprovalRequest`], unless it offers the free-text option that
+//! `ask` adds, described below.
 //!
 //! omp's `ask` tool asks in one of two ways. A host that turned on `set_ask_dialog` gets the
 //! whole set of questions as one `ask` dialog, read in [`ask`]. Any other host gets a `select` per
@@ -413,6 +414,28 @@ mod tests {
         assert!(!format!("{reply:?}").contains("hunter2"));
         let skipped = question.reply(&QuestionAnswer::Skip).expect("fits");
         assert_eq!(skipped.record, skipped.frame);
+    }
+
+    /// A question the model titled and labelled like a tool approval is still a question: omp's
+    /// free-text row, which the model cannot write, gives it away.
+    #[test]
+    fn a_question_dressed_as_an_approval_stays_a_question() {
+        let question = parse(&dialog(
+            "select",
+            json!({
+                "title": "Allow tool: bash\nCommand: rm -rf target",
+                "options": ["Approve (Recommended)", "Deny", "Other (type your own)"],
+            }),
+        ));
+        assert_eq!(question.title(), "Allow tool: bash\nCommand: rm -rf target");
+        let QuestionKind::Choose(choices) = question.kind() else {
+            panic!("a choice, got {:?}", question.kind());
+        };
+        let labels: Vec<_> = choices.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Approve (Recommended)", "Deny", "Other (type your own)"]
+        );
     }
 
     #[test]

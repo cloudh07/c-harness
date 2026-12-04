@@ -647,6 +647,10 @@ Notable changes to C-Harness. The format follows
   other variables that point git at another repository.
 - Dialogs the app cannot answer (`form`, and any the question card cannot read) are cancelled.
   omp reads that as a refusal, and for an `ask` it stops the run.
+- A question from omp's `ask` tool is never drawn as a tool approval, even when the model titles
+  it `Allow tool:` and labels its options like one. omp ends every `ask` question it sends as a
+  `select` with an `Other (type your own)` row that the model cannot write, and a `select` with
+  that row now always opens the question card.
 - `ch-app`: the session itself refuses a land while the agent works or waits on you, not only
   the Land button. Tests pin down that no button grants anything on its own: an answer goes
   out only for an approval omp still holds open, once, and with a choice omp offered.
