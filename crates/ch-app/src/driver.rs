@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::link::{Link, LinkEvent};
 
+mod ask_dialog;
 mod checkpoints;
 mod cost;
 mod first_reply;
@@ -31,15 +32,17 @@ pub use first_reply::FIRST_REPLY_MS;
 use history::Earlier;
 pub use history::EarlierTurns;
 
-const OMP_ARGS: [&str; 2] = ["--mode", "rpc"];
+/// `rpc-ui` is `rpc` with omp's tool UI on, so a tool such as `ask` can send dialogs and notices.
+/// Tool approvals come as they do under `rpc` (omp's rpc.md, Extension UI Sub-Protocol).
+const OMP_ARGS: [&str; 2] = ["--mode", "rpc-ui"];
 const PUMP_LIMIT: usize = 256;
 const LOG_LIMIT: usize = 200;
 const RECORD_LIMIT: usize = 50_000;
 /// omp dialogs that wait for an answer the app has no screen for. omp reads a cancel as no.
-/// omp 18.13.1 itself never sends these under `--mode rpc`: they would come from an extension.
-const UNANSWERABLE_DIALOGS: &[&str] = &["ask", "form"];
+/// omp 18.13.1 has no `form` dialog at all: it first appears in omp 19.1.0's RPC types.
+const UNANSWERABLE_DIALOGS: &[&str] = &["form"];
 /// The dialogs the question card or the approval card can show, when the frame is well formed.
-const SHOWN_DIALOGS: &[&str] = &["select", "confirm", "input", "editor"];
+const SHOWN_DIALOGS: &[&str] = &["select", "confirm", "input", "editor", "ask"];
 /// How much of an unknown request id a log line repeats.
 const SHOWN_ID_CHARS: usize = 40;
 /// How long a land waits for a diff once omp has stopped. The runner refuses a land while a
@@ -497,6 +500,7 @@ impl Driver {
                 if self.context.on_omp(frame) {
                     self.ask_context();
                 }
+                self.turn_on_ask_dialog(before);
                 self.on_resume_frame(frame);
                 self.cancel_unanswerable(frame);
                 self.on_rewind_frame(frame);
@@ -641,7 +645,15 @@ impl Driver {
             return;
         }
         let reply = json!({ "type": "extension_ui_response", "id": id, "cancelled": true });
-        if self.send_omp(&reply, None) {
+        if !self.send_omp(&reply, None) {
+            return;
+        }
+        // omp reads a cancelled `ask` as the person skipping, and stops the run.
+        if method == "ask" {
+            self.note(
+                "omp asked questions C-Harness could not read. They were skipped, which stops the agent's run.",
+            );
+        } else {
             self.note(&format!(
                 "omp asked for a {method} dialog, which C-Harness cannot show yet. It was answered no."
             ));

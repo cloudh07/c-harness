@@ -197,6 +197,28 @@ fn a_question_waits_on_the_person_until_answered_or_withdrawn() {
     assert_eq!(session.pending_questions(), [], "omp is gone");
 }
 
+/// An `ask` waits like any question. When omp's own timer answers it, omp sends a `cancel` for
+/// it, and the card goes.
+#[test]
+fn an_ask_waits_until_omp_takes_it_back() {
+    let mut session = running();
+    feed(
+        &mut session,
+        r#"{"type":"extension_ui_request","id":"ui_4","method":"ask","timeout":30000,"questions":[{"id":"q1","question":"Which file?","options":[]}]}"#,
+    );
+    let [question] = session.pending_questions() else {
+        panic!("one question, got {:?}", session.pending_questions());
+    };
+    assert_eq!(question.title(), "Which file?");
+    assert_eq!(session.state(), SessionState::NeedsYou);
+    feed(
+        &mut session,
+        r#"{"type":"extension_ui_request","id":"ui_5","method":"cancel","targetId":"ui_4"}"#,
+    );
+    assert_eq!(session.pending_questions(), []);
+    assert_eq!(session.state(), SessionState::Running);
+}
+
 #[test]
 fn a_rejected_or_failed_prompt_fails_until_the_next_prompt() {
     let mut session = running();

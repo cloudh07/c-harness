@@ -11,7 +11,7 @@ pub(crate) fn running(rig: &mut Rig) {
     rig.driver
         .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
     rig.say(&json!({"type":"ready"}));
-    rig.pump_until("the prompt", |_, sent| sent.len() == 3);
+    rig.pump_until("the prompt", |_, sent| sent.len() == 4);
     rig.say(&json!({"type":"agent_start"}));
     rig.pump_until("the agent to run", |d, _| {
         d.session().state() == SessionState::Running
