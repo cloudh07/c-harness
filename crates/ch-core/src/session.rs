@@ -11,6 +11,7 @@ use crate::approval::{ApprovalRequest, withdrawn_approval};
 use crate::checkpoints;
 use crate::context::note_compaction;
 use crate::failure::{FailureKind, Retrying, prompt_error_kind};
+use crate::question::QuestionRequest;
 
 const PROMPT_STAGE: &str = "prompt";
 const OMP_STAGE: &str = "omp";
@@ -30,7 +31,7 @@ pub enum SessionState {
     Starting,
     /// omp is working on a prompt.
     Running,
-    /// omp is waiting on at least one approval.
+    /// omp is waiting on the person: an approval or a question.
     NeedsYou,
     /// omp settled or was stopped, and the work is ready to review, verify and land.
     NeedsReview,
@@ -49,6 +50,8 @@ pub enum ClientAction {
     PromptSent,
     /// The `extension_ui_response` for the approval with this id.
     ApprovalAnswered { id: String },
+    /// The `extension_ui_response` for the question with this id: an answer or a skip.
+    QuestionAnswered { id: String },
     /// `ch_stop`.
     StopSent,
     /// `ch_land`. The runner stops omp itself before landing. Also the retry after a failed land.
@@ -186,7 +189,8 @@ enum Phase {
 pub struct Session {
     phase: Phase,
     pending: Vec<ApprovalRequest>,
-    // How many approvals omp took back while they still waited on the person.
+    questions: Vec<QuestionRequest>,
+    // How many approvals and questions omp took back while they still waited on the person.
     withdrawn: usize,
     reply: String,
     tool_calls: Vec<ToolCall>,
@@ -232,7 +236,7 @@ impl Session {
         match self.phase {
             Phase::Failed => SessionState::Failed,
             Phase::Landed => SessionState::Landed,
-            _ if !self.pending.is_empty() => SessionState::NeedsYou,
+            _ if !self.pending.is_empty() || !self.questions.is_empty() => SessionState::NeedsYou,
             Phase::Idle => SessionState::Idle,
             Phase::Starting => SessionState::Starting,
             Phase::Running => SessionState::Running,
@@ -245,8 +249,13 @@ impl Session {
         &self.pending
     }
 
-    /// How many approvals omp has taken back before the person answered them, over the whole
-    /// session. A take-back naming a request that was not waiting does not count.
+    /// Questions omp is waiting on, oldest first.
+    pub fn pending_questions(&self) -> &[QuestionRequest] {
+        &self.questions
+    }
+
+    /// How many approvals and questions omp has taken back before the person answered them,
+    /// over the whole session. A take-back naming a request that was not waiting does not count.
     pub fn withdrawn_approvals(&self) -> usize {
         self.withdrawn
     }
@@ -376,6 +385,7 @@ impl Session {
                 }
             }
             ClientAction::ApprovalAnswered { id } => self.pending.retain(|r| r.id() != id),
+            ClientAction::QuestionAnswered { id } => self.questions.retain(|q| q.id() != id),
             ClientAction::StopSent => {
                 self.exit_expected = true;
                 self.retrying = None;
@@ -507,6 +517,7 @@ impl Session {
                 ..
             } => {
                 self.pending.clear();
+                self.questions.clear();
                 self.failure = None;
                 self.phase = Phase::Landed;
                 self.landing = Some(Landing {
@@ -671,12 +682,16 @@ impl Session {
 
     fn on_ui_request(&mut self, frame: &Value) {
         if let Some(target) = withdrawn_approval(frame) {
-            let waiting = self.pending.len();
+            let waiting = self.pending.len() + self.questions.len();
             self.pending.retain(|r| r.id() != target);
-            self.withdrawn += waiting - self.pending.len();
+            self.questions.retain(|q| q.id() != target);
+            self.withdrawn += waiting - self.pending.len() - self.questions.len();
         } else if let Some(request) = ApprovalRequest::parse(frame) {
             self.pending.retain(|r| r.id() != request.id());
             self.pending.push(request);
+        } else if let Some(question) = QuestionRequest::parse(frame) {
+            self.questions.retain(|q| q.id() != question.id());
+            self.questions.push(question);
         }
     }
 
@@ -699,6 +714,7 @@ impl Session {
         self.retrying = None;
         // omp is gone, so nothing is waiting for these answers any more.
         self.pending.clear();
+        self.questions.clear();
         if self.is_live() {
             self.phase = Phase::Review;
         }

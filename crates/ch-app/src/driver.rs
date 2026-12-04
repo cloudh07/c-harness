@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ch_core::{
-    ApprovalDecision, ApprovalRequest, ClientAction, ContextMeter, ContextState, STATS_COMMAND,
-    Session, SessionState, Transcript, Usage, redact_secrets, run_ended,
+    ApprovalDecision, ApprovalRequest, ClientAction, ContextMeter, ContextState, QuestionAnswer,
+    QuestionRequest, STATS_COMMAND, Session, SessionState, Transcript, Usage, redact_secrets,
+    run_ended,
 };
 use ch_protocol::runner::{
     ClientFrame, LandRequest, RunnerFrame, RunnerLine, SECRET_SCAN_PROTOCOL, StartSession,
@@ -35,7 +36,10 @@ const PUMP_LIMIT: usize = 256;
 const LOG_LIMIT: usize = 200;
 const RECORD_LIMIT: usize = 50_000;
 /// omp dialogs that wait for an answer the app has no screen for. omp reads a cancel as no.
-const UNANSWERABLE_DIALOGS: &[&str] = &["confirm", "input", "editor", "ask"];
+/// omp 18.13.1 itself never sends these under `--mode rpc`: they would come from an extension.
+const UNANSWERABLE_DIALOGS: &[&str] = &["ask", "form"];
+/// The dialogs the question card or the approval card can show, when the frame is well formed.
+const SHOWN_DIALOGS: &[&str] = &["select", "confirm", "input", "editor"];
 /// How much of an unknown request id a log line repeats.
 const SHOWN_ID_CHARS: usize = 40;
 /// How long a land waits for a diff once omp has stopped. The runner refuses a land while a
@@ -335,6 +339,25 @@ impl Driver {
         }
     }
 
+    /// Sends the person's answer to an open question, or a skip. A secret answer goes to omp
+    /// as typed and into the transcript masked.
+    pub fn answer_question(&mut self, id: &str, answer: &QuestionAnswer) -> Result<(), String> {
+        let reply = self
+            .session
+            .pending_questions()
+            .iter()
+            .find(|q| q.id() == id)
+            .ok_or_else(|| "That question is no longer open.".to_string())?
+            .reply(answer)
+            .map_err(|e| e.to_string())?;
+        let answered = ClientAction::QuestionAnswered { id: id.to_string() };
+        if self.send_omp_as(&reply.frame, &reply.record, Some(answered)) {
+            Ok(())
+        } else {
+            Err("The runner is gone, so the answer was not sent.".to_string())
+        }
+    }
+
     /// Asks the runner to run `command`. Refused while the agent works, since a check must
     /// measure work that is standing still.
     pub fn verify(&mut self, command: &str) -> bool {
@@ -608,9 +631,12 @@ impl Driver {
         let Some(id) = frame.get("id").and_then(Value::as_str) else {
             return;
         };
-        // A select that is not a tool approval has no screen either, and omp would wait on it.
+        // A dialog the cards cannot read (no options, no title) has no screen either, and omp
+        // would wait on it.
         let unanswerable = UNANSWERABLE_DIALOGS.contains(&method)
-            || (method == "select" && ApprovalRequest::parse(frame).is_none());
+            || (SHOWN_DIALOGS.contains(&method)
+                && ApprovalRequest::parse(frame).is_none()
+                && QuestionRequest::parse(frame).is_none());
         if !unanswerable {
             return;
         }
@@ -706,10 +732,15 @@ impl Driver {
     }
 
     fn send_omp(&mut self, frame: &Value, action: Option<ClientAction>) -> bool {
+        self.send_omp_as(frame, frame, action)
+    }
+
+    /// Sends `frame` but keeps `record` in the transcript, for a frame that carries a secret.
+    fn send_omp_as(&mut self, frame: &Value, record: &Value, action: Option<ClientAction>) -> bool {
         if !self.link.send(frame.to_string()) {
             return false;
         }
-        let record = self.transcript.outgoing((self.clock)(), frame);
+        let record = self.transcript.outgoing((self.clock)(), record);
         self.keep(record);
         if let Some(action) = action {
             self.session.apply_action(&action);

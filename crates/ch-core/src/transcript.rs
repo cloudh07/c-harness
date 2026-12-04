@@ -73,7 +73,7 @@ const OUTBOUND: &[(&str, Keep)] = &[
     ("abort", Keep::Fields(&["type", "id"])),
     (
         "extension_ui_response",
-        Keep::Fields(&["type", "id", "value", "cancelled"]),
+        Keep::Fields(&["type", "id", "value", "confirmed", "cancelled"]),
     ),
     ("ch_start", Keep::Fields(&["type", "session"])),
     (
@@ -268,6 +268,13 @@ mod tests {
             frame_of(&second),
             json!({"type":"prompt","id":"req_1","message":"fix it"})
         );
+    }
+
+    #[test]
+    fn a_confirm_answer_keeps_what_was_answered() {
+        let answer = json!({"type":"extension_ui_response","id":"ui_3","confirmed":false});
+        let record = Transcript::new().outgoing(0, &answer).expect("recorded");
+        assert_eq!(frame_of(&record), answer);
     }
 
     #[test]

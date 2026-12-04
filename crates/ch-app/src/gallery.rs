@@ -31,7 +31,9 @@
 //! `--gallery-page=reply` it shows the prompt bubble and the reply as it arrives, finishes, stops
 //! and fails, with its code blocks, [`reply`]. With `--gallery-page=approval` it shows the
 //! approval card at low and high risk and when only Deny is offered, the board's proposal, and
-//! the lines a card leaves once answered, [`approval`]. With `--gallery-page=composer` it shows
+//! the lines a card leaves once answered, [`approval`]. With `--gallery-page=question` it shows
+//! the question card as a list, a yes or no and a typed answer, picked, typed and secret, and the
+//! lines it leaves once answered, [`question`]. With `--gallery-page=composer` it shows
 //! the prompt box empty, focused with a draft, during a run, while a request waits and once the
 //! session has landed, [`composer`]. With `--gallery-page=top-bar` it shows the top bar in each
 //! state a session goes through, from not started to disconnected, [`top_bar`]. With
@@ -51,6 +53,7 @@ mod composer;
 mod inspector;
 mod lab;
 mod parts;
+mod question;
 mod reply;
 mod rows;
 mod states;
@@ -82,8 +85,8 @@ pub const FLAG: &str = "--gallery";
 /// Beside [`FLAG`], shows every ring as it stands when the system asks for less motion.
 const REDUCE_MOTION_FLAG: &str = "--reduce-motion";
 /// Beside [`FLAG`], picks the page: `rings`, the default, `buttons`, `cells`, `states`, `parts`,
-/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `composer`, `top-bar`
-/// or `inspector`.
+/// `colors`, `rows`, `lines`, `activity`, `traces`, `reply`, `approval`, `question`, `composer`,
+/// `top-bar` or `inspector`.
 const PAGE_PREFIX: &str = "--gallery-page=";
 
 const WIDTH: f32 = 1366.0;
@@ -114,6 +117,7 @@ enum Page {
     Traces,
     Reply,
     Approval,
+    Question,
     Composer,
     TopBar,
     Inspector,
@@ -142,13 +146,14 @@ impl Page {
             "traces" => Ok(Page::Traces),
             "reply" => Ok(Page::Reply),
             "approval" => Ok(Page::Approval),
+            "question" => Ok(Page::Question),
             "composer" => Ok(Page::Composer),
             "top-bar" => Ok(Page::TopBar),
             "inspector" => Ok(Page::Inspector),
             other => Err(format!(
                 "no gallery page is called \"{other}\"; the pages are rings, buttons, cells, \
                  states, parts, colors, rows, lines, activity, traces, reply, approval, \
-                 composer, top-bar and inspector"
+                 question, composer, top-bar and inspector"
             )),
         }
     }
@@ -261,6 +266,7 @@ impl Gallery {
             Page::Traces => traces::column(id, p, reduce_motion),
             Page::Reply => reply::column(id, p, reduce_motion),
             Page::Approval => approval::column(id, p),
+            Page::Question => question::column(id, p, reduce_motion),
             Page::Composer => composer::column(id, p),
             Page::TopBar => top_bar::column(id, p, reduce_motion),
             Page::Inspector => inspector::column(id, p),
@@ -530,6 +536,10 @@ mod tests {
             Ok(Page::Approval)
         );
         assert_eq!(
+            Page::from_args(args(&["--gallery-page=question"])),
+            Ok(Page::Question)
+        );
+        assert_eq!(
             Page::from_args(args(&["--gallery-page=composer"])),
             Ok(Page::Composer)
         );
@@ -550,7 +560,7 @@ mod tests {
         assert!(
             err.contains(
                 "rings, buttons, cells, states, parts, colors, rows, lines, activity, traces, \
-                 reply, approval, composer, top-bar and inspector"
+                 reply, approval, question, composer, top-bar and inspector"
             ),
             "{err}"
         );

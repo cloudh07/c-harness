@@ -1,4 +1,4 @@
-//! Session state, approvals, risk, transcripts and redaction for C-Harness.
+//! Session state, approvals, questions, risk, transcripts and redaction for C-Harness.
 //!
 //! Pure: frames and actions in, state and strings out. No I/O, no clock, no process spawning, so
 //! every rule here is reachable from `cargo test -p ch-core`.
@@ -10,6 +10,7 @@ mod failure;
 mod history;
 mod ledger_report;
 mod outbound;
+mod question;
 mod redact;
 mod risk;
 mod secret_shape;
@@ -36,6 +37,7 @@ pub use outbound::{
     Control, Evidence, OMP_VERSION_SEEN, OUTBOUND, OUTBOUND_SUMMARY, Outbound, STARTUP_HOSTS,
     evidence_note, outbound_markdown,
 };
+pub use question::{AnswerError, Choice, QuestionAnswer, QuestionKind, QuestionRequest, Reply};
 pub use redact::{MASK, redact_secrets};
 pub use risk::{Assessment, Risk, classify};
 pub use secret_shape::{holds_provider_secret, secret_kind};

@@ -250,8 +250,9 @@ fn land_request() -> LandRequest {
     }
 }
 
-/// omp asks to run bash, which is approved once, then asks for text, which has no screen.
-fn approve_bash_then_cancel_input(rig: &mut Rig) {
+/// omp asks to run bash, which is approved once, then asks for text, which the person types.
+/// Before the question card that input had no screen and went back cancelled.
+fn approve_bash_then_answer_input(rig: &mut Rig) {
     rig.say(&json!({"id":"req_2","type":"response","command":"prompt","success":true}));
     rig.say(&json!({"type":"agent_start"}));
     rig.say(&json!({
@@ -273,11 +274,19 @@ fn approve_bash_then_cancel_input(rig: &mut Rig) {
     assert_eq!(rig.driver.session().state(), SessionState::Running);
 
     rig.say(&json!({"type":"extension_ui_request","id":"ui_2","method":"input","title":"Name?"}));
-    rig.pump_until("the cancel", |_, sent| sent.len() == 5);
+    rig.pump_until("the question", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
+    assert_eq!(rig.sent().len(), 4, "the input was answered for the person");
+    rig.driver
+        .answer_question("ui_2", &QuestionAnswer::Text("Ada".into()))
+        .unwrap();
+    rig.pump_until("the typed answer", |_, sent| sent.len() == 5);
     assert_eq!(
         rig.sent()[4],
-        json!({"type":"extension_ui_response","id":"ui_2","cancelled":true})
+        json!({"type":"extension_ui_response","id":"ui_2","value":"Ada"})
     );
+    assert_eq!(rig.driver.session().state(), SessionState::Running);
 }
 
 #[test]
@@ -307,7 +316,7 @@ fn runs_one_session_from_start_to_landed() {
         json!({"id":"req_2","type":"prompt","message":"Fix the bug"})
     );
 
-    approve_bash_then_cancel_input(&mut rig);
+    approve_bash_then_answer_input(&mut rig);
 
     rig.say(&json!({"type":"session_settled"}));
     rig.pump_until("review", |d, _| {
@@ -461,8 +470,10 @@ fn verify_waits_until_the_agent_is_done() {
     assert!(rig.driver.verify("cargo test"));
 }
 
+/// Since the question card a select that is not an approval waits for the person. Before it,
+/// the driver answered such a select no. A dialog no card can show is still answered no.
 #[test]
-fn a_select_that_is_not_an_approval_is_answered_no() {
+fn a_select_that_is_not_an_approval_waits_as_a_question() {
     let mut rig = Rig::new();
     rig.driver
         .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
@@ -472,23 +483,76 @@ fn a_select_that_is_not_an_approval_is_answered_no() {
         &json!({"type":"extension_ui_request","id":"ui_7","method":"select",
         "title":"Pick a model","options":["a","b"]}),
     );
-    rig.pump_until("the cancel", |_, sent| sent.len() == 4);
+    rig.pump_until("the question", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
     assert_eq!(
-        rig.sent()[3],
-        json!({"type":"extension_ui_response","id":"ui_7","cancelled":true})
+        rig.sent().len(),
+        3,
+        "the select was answered for the person"
     );
     let pending = rig.driver.session().pending_approvals();
     assert!(pending.is_empty(), "{pending:?}");
-
-    rig.say(
-        &json!({"type":"extension_ui_request","id":"ui_8","method":"ask",
-        "questions":[{"id":"q1","question":"Which file?","options":[{"label":"a"}]}]}),
-    );
-    rig.pump_until("the ask cancel", |_, sent| sent.len() == 5);
     assert_eq!(
-        rig.sent()[4],
-        json!({"type":"extension_ui_response","id":"ui_8","cancelled":true})
+        rig.driver.answer_question("ui_7", &QuestionAnswer::Yes),
+        Err("that answer does not fit this question".to_string())
     );
+    rig.driver
+        .answer_question("ui_7", &QuestionAnswer::Pick(1))
+        .unwrap();
+    rig.pump_until("the pick", |_, sent| sent.len() == 4);
+    assert_eq!(
+        rig.sent()[3],
+        json!({"type":"extension_ui_response","id":"ui_7","value":"b"})
+    );
+    assert_eq!(
+        rig.driver.answer_question("ui_7", &QuestionAnswer::Skip),
+        Err("That question is no longer open.".to_string())
+    );
+
+    let unshown = [
+        json!({"type":"extension_ui_request","id":"ui_8","method":"ask",
+            "questions":[{"id":"q1","question":"Which file?","options":[{"label":"a"}]}]}),
+        json!({"type":"extension_ui_request","id":"ui_9","method":"form","title":"Sign up"}),
+        json!({"type":"extension_ui_request","id":"ui_10","method":"select","title":"Pick"}),
+    ];
+    for (at, frame) in unshown.iter().enumerate() {
+        rig.say(frame);
+        rig.pump_until("the cancel", |_, sent| sent.len() == 5 + at);
+        assert_eq!(
+            rig.sent()[4 + at],
+            json!({"type":"extension_ui_response","id":frame["id"],"cancelled":true})
+        );
+    }
+    assert_eq!(rig.driver.session().pending_questions(), []);
+}
+
+#[test]
+fn a_secret_answer_reaches_omp_but_not_the_transcript() {
+    const TYPED: &str = "open sesame";
+    let mut rig = Rig::new();
+    rig.driver
+        .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
+    rig.say(&json!({"type":"ready"}));
+    rig.pump_until("the prompt", |_, sent| sent.len() == 3);
+    rig.say(
+        &json!({"type":"extension_ui_request","id":"ui_3","method":"input",
+        "title":"Passphrase?","secret":true}),
+    );
+    rig.pump_until("the question", |d, _| {
+        d.session().state() == SessionState::NeedsYou
+    });
+    rig.driver
+        .answer_question("ui_3", &QuestionAnswer::Text(TYPED.into()))
+        .unwrap();
+    rig.pump_until("the answer", |_, sent| sent.len() == 4);
+    assert_eq!(rig.sent()[3]["value"], TYPED);
+    let transcript = rig.driver.transcript();
+    assert!(
+        !transcript.contains(TYPED),
+        "the secret answer was recorded"
+    );
+    assert!(transcript.contains(ch_core::MASK));
 }
 
 #[test]

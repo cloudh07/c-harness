@@ -1,7 +1,7 @@
 //! How the turn on screen ends: still going, with the activity line saying what the agent is
 //! doing now, or settled in one of the ways the board draws a reply ending.
 
-use ch_core::{ApprovalRequest, Failure, SessionState, ToolCall, ToolStatus};
+use ch_core::{ApprovalRequest, Failure, QuestionRequest, SessionState, ToolCall, ToolStatus};
 use gpui_kit::ElementId;
 
 use super::{Live, is_working};
@@ -65,7 +65,11 @@ pub(super) fn end(live: &Live) -> Option<End> {
     match close(facts) {
         Close::Going => {
             let signals = Signals {
-                approval: session.pending_approvals().first().map(ApprovalRequest::id),
+                approval: session
+                    .pending_approvals()
+                    .first()
+                    .map(ApprovalRequest::id)
+                    .or_else(|| session.pending_questions().first().map(QuestionRequest::id)),
                 retrying: session.retrying(),
                 wait: session.reply_wait(),
                 late: live.driver.first_reply_late(),

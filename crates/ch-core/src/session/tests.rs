@@ -151,14 +151,50 @@ fn a_cancel_after_the_answer_withdraws_nothing() {
     assert_eq!(session.withdrawn_approvals(), 0);
 }
 
+/// Since the question card: a dialog that is not an approval waits on the person too, until it
+/// is answered, skipped or taken back. Dialogs the app cannot show still never wait.
 #[test]
-fn non_approval_dialogs_do_not_wait_on_the_person() {
+fn a_question_waits_on_the_person_until_answered_or_withdrawn() {
+    const QUESTION: &str = r#"{"type":"extension_ui_request","id":"ui_2","method":"select","title":"Pick a model","options":["a","b"]}"#;
     let mut session = running();
+    for unshown in [
+        r#"{"type":"extension_ui_request","id":"ui_5","method":"ask","questions":[]}"#,
+        r#"{"type":"extension_ui_request","id":"ui_6","method":"form","html":"<form></form>"}"#,
+    ] {
+        feed(&mut session, unshown);
+        assert_eq!(session.state(), SessionState::Running, "{unshown}");
+    }
+
+    feed(&mut session, QUESTION);
+    feed(&mut session, QUESTION);
+    assert_eq!(session.pending_questions().len(), 1, "same id replaces");
+    assert_eq!(session.pending_approvals(), []);
+    assert_eq!(session.state(), SessionState::NeedsYou);
+    session.apply_action(&ClientAction::QuestionAnswered {
+        id: "ui_2".to_owned(),
+    });
+    assert_eq!(session.state(), SessionState::Running);
+
+    feed(&mut session, QUESTION);
+    feed(&mut session, APPROVAL);
     feed(
         &mut session,
-        r#"{"type":"extension_ui_request","id":"ui_2","method":"select","title":"Pick a model","options":["a","b"]}"#,
+        r#"{"type":"extension_ui_request","id":"ui_9","method":"cancel","targetId":"ui_2"}"#,
     );
-    assert_eq!(session.state(), SessionState::Running);
+    assert_eq!(session.pending_questions(), []);
+    assert_eq!(
+        session.state(),
+        SessionState::NeedsYou,
+        "the approval still waits"
+    );
+    assert_eq!(session.withdrawn_approvals(), 1);
+
+    feed(&mut session, QUESTION);
+    feed(
+        &mut session,
+        r#"{"type":"ch_omp_exited","exit_code":1,"stderr_tail":[]}"#,
+    );
+    assert_eq!(session.pending_questions(), [], "omp is gone");
 }
 
 #[test]

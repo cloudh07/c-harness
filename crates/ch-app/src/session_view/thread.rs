@@ -14,6 +14,7 @@ use super::turn::{self, Turn};
 use super::{Live, OpenSettings, Phase, SessionView, now};
 use crate::assets::{Icon, icon};
 use crate::panels;
+use crate::question_card::{Drafts, question_cards};
 use crate::reply_rows::{End, SHOWN_CHARS, prompt_bubble};
 use crate::ring::in_flight;
 use crate::thread_rows::{empty_thread, restoring_marker, settled};
@@ -130,6 +131,7 @@ impl SessionView {
                     calls: live.traces.past(i, turns),
                     end: (!reply.is_empty()).then_some(End::Complete { held: false }),
                     approvals: &[],
+                    questions: Vec::new(),
                     settled: live.answers.past(i, turns),
                     current: false,
                     marker: marker_of(live, live.marks.past(i, turns)),
@@ -139,7 +141,7 @@ impl SessionView {
             }))
             .children(row(
                 "turn-now",
-                current_turn(cx, p, live, follow, reduce_motion),
+                current_turn(cx, p, live, (follow, &self.drafts), reduce_motion),
             ))
             .children(row(
                 "restoring-foot",
@@ -209,27 +211,31 @@ impl SessionView {
 
 /// The turn in progress, or the one that just ended. A resumed session has none until the first
 /// prompt: only a line while the earlier conversation loads, or the activity line while the
-/// agent is still on a turn it began before the resume. Approvals the agent waits on are cards
-/// in this turn for as long as the runner is there to take an answer, whatever the session's
-/// state reads, so a card is never left with no way to answer it. While the person reads, the
+/// agent is still on a turn it began before the resume. Approvals and questions the agent waits
+/// on are cards in this turn for as long as the runner is there to take an answer, whatever the
+/// session's state reads, so a card is never left with no way to answer it. A question card
+/// draws what the person has picked or typed so far from `drafts`. While the person reads, the
 /// reply keeps the start `follow` holds, so its text does not slide up under them.
 fn current_turn(
     cx: &Context<SessionView>,
     p: Palette,
     live: &Live,
-    follow: &Follow,
+    (follow, drafts): (&Follow, &Drafts),
     reduce_motion: bool,
 ) -> Option<Div> {
     let reply = live.driver.reply();
     let calls = live.driver.run_tool_calls();
     let end = now::end(live);
-    let approvals = if live.driver.closed() {
-        &[][..]
+    let session = live.driver.session();
+    let (approvals, pending) = if live.driver.closed() {
+        (&[][..], &[][..])
     } else {
-        live.driver.session().pending_approvals()
+        (session.pending_approvals(), session.pending_questions())
     };
+    let questions = question_cards(p, pending, drafts, reduce_motion, cx);
     let settled = live.answers.now();
-    if live.prompt.is_empty() && reply.is_empty() && calls.is_empty() && approvals.is_empty() {
+    let waiting = !approvals.is_empty() || !questions.is_empty();
+    if live.prompt.is_empty() && reply.is_empty() && calls.is_empty() && !waiting {
         if live.driver.loading_history() && !live.driver.closed() {
             return Some(working(p, "Loading the earlier conversation."));
         }
@@ -245,6 +251,7 @@ fn current_turn(
         calls,
         end,
         approvals,
+        questions,
         settled,
         current: true,
         marker: marker_of(live, live.marks.now()),

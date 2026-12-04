@@ -230,6 +230,14 @@ Notable changes to C-Harness. The format follows
   a start that failed, and says nothing about the work. The next run, a land or closing the
   session takes it down. Settings, Notifications turns it off and can add the system alert
   sound, which is off by default. Both switches save as soon as they are flipped.
+- `ch-app`: a question card in the thread when omp asks you something it used to get a cancel
+  for: a list to pick from (a `select` that is not a tool approval), a yes or no (`confirm`),
+  or a typed answer (`input`, `editor`). Send answer waits for a pick or for words, Skip
+  question sends a cancel, and 1 to 9 pick an option while the card has the keyboard. A card
+  never takes focus when it appears. A secret input is hidden as it is typed and masked in the
+  session record, and the line a card leaves in the thread never repeats typed words. A dialog
+  the card cannot read is still cancelled. The gallery shows the card with
+  `--gallery-page=question`.
 
 ### Changed
 
@@ -520,8 +528,14 @@ Notable changes to C-Harness. The format follows
   and cost are not rewound, and no model call is made. If the app closes between the code restore
   and omp saving the move, the two can disagree after a resume; nothing detects that yet.
 - `ch-core`: the transcript does not keep omp's `get_entries` requests or their answers.
+- `ch-app`: a session with an open question sits in Needs you, as one waiting on an approval
+  does, and the sidebar line under it now says "waiting for you" instead of "waiting for
+  approval".
 
 ### Fixed
+
+- `ch-app`: omp's `form` dialog is cancelled at once, as `ask` is, so an extension that sends
+  one cannot leave the run waiting for an answer the app has no screen for.
 
 - `ch-app`: the app opens again. Its shortcuts (`secondary-n`, `secondary-,`, `secondary-b`,
   `secondary-i`) are now read against the OS it runs on, where `secondary` is command on macOS

@@ -46,6 +46,8 @@ pub(super) struct Turn<'a> {
     /// The requests waiting on the person, each drawn as a card at the end of the reply. The
     /// first is the one the turn is held on while it is going.
     pub approvals: &'a [ApprovalRequest],
+    /// The questions waiting on the person, each drawn as a card after the approvals.
+    pub questions: Vec<Div>,
     /// The lines of the turn's requests that stopped waiting, in the order they did.
     pub settled: &'a [Settled],
     /// The turn under way or just ended, rather than one the thread has moved past.
@@ -278,6 +280,7 @@ pub(super) fn turn(
             .iter()
             .map(|request| approval_card(p, request, cx)),
     );
+    column.extend(turn.questions);
     let reply = if column.is_empty() {
         muted(p, NO_REPLY)
     } else {
