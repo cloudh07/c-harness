@@ -72,7 +72,7 @@ fn a_resume_starts_omp_on_the_saved_conversation_and_reads_it_back() {
     assert_eq!(sent[0]["type"], "ch_start");
     assert_eq!(
         sent[0]["omp_args"],
-        json!(["--mode", "rpc", format!("--resume={FILE}")])
+        json!(["--mode", "rpc-ui", format!("--resume={FILE}")])
     );
     assert!(of_type(&sent, "prompt").is_empty(), "{sent:?}");
     assert_eq!(first["limit"], 256);

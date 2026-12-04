@@ -19,8 +19,8 @@ fn waiting_on_approval(rig: &mut Rig) {
     rig.driver
         .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
     rig.say(&json!({"type":"ready"}));
-    rig.pump_until("the prompt", |_, sent| sent.len() == 3);
-    rig.say(&json!({"id":"req_2","type":"response","command":"prompt","success":true}));
+    rig.pump_until("the prompt", |_, sent| sent.len() == 4);
+    rig.say(&json!({"id":"req_3","type":"response","command":"prompt","success":true}));
     rig.say(&json!({"type":"agent_start"}));
     rig.say(&json!({
         "type":"extension_ui_request","id":"ui_1","method":"select",
@@ -152,7 +152,7 @@ fn a_land_is_refused_while_the_agent_works() {
     rig.driver
         .start("s1", Vec::new(), BTreeMap::new(), "hello".into());
     rig.say(&json!({"type":"ready"}));
-    rig.pump_until("the prompt", |_, sent| sent.len() == 3);
+    rig.pump_until("the prompt", |_, sent| sent.len() == 4);
     rig.say(&json!({"type":"agent_start"}));
     rig.pump_until("the run", |d, _| {
         d.session().state() == SessionState::Running

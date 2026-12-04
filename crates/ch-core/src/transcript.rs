@@ -71,6 +71,8 @@ const OUTBOUND: &[(&str, Keep)] = &[
     ("prompt", Keep::Fields(&["type", "id", "message"])),
     ("abort_and_prompt", Keep::Fields(&["type", "id", "message"])),
     ("abort", Keep::Fields(&["type", "id"])),
+    // Kept with omp's answer, so the record says whether `ask` came as one dialog or as selects.
+    ("set_ask_dialog", Keep::Fields(&["type", "id", "enabled"])),
     (
         "extension_ui_response",
         Keep::Fields(&["type", "id", "value", "confirmed", "answers", "cancelled"]),

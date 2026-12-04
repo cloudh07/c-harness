@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::link::{Link, LinkEvent};
 
+mod ask_dialog;
 mod checkpoints;
 mod cost;
 mod first_reply;
@@ -31,7 +32,9 @@ pub use first_reply::FIRST_REPLY_MS;
 use history::Earlier;
 pub use history::EarlierTurns;
 
-const OMP_ARGS: [&str; 2] = ["--mode", "rpc"];
+/// `rpc-ui` is `rpc` with omp's tool UI on, so a tool such as `ask` can send dialogs and notices.
+/// Tool approvals come as they do under `rpc` (omp's rpc.md, Extension UI Sub-Protocol).
+const OMP_ARGS: [&str; 2] = ["--mode", "rpc-ui"];
 const PUMP_LIMIT: usize = 256;
 const LOG_LIMIT: usize = 200;
 const RECORD_LIMIT: usize = 50_000;
@@ -497,6 +500,7 @@ impl Driver {
                 if self.context.on_omp(frame) {
                     self.ask_context();
                 }
+                self.turn_on_ask_dialog(before);
                 self.on_resume_frame(frame);
                 self.cancel_unanswerable(frame);
                 self.on_rewind_frame(frame);

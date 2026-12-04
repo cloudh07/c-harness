@@ -245,8 +245,11 @@ Notable changes to C-Harness. The format follows
   the run sends the skip, which omp treats as a stop. 1 to 9 pick only on a card that asks one
   question, and never while you type. Typed words go in the session record as a typed answer
   does, with keys and other known secret shapes masked, and the line the card leaves names a
-  lone pick and never typed words. omp sends this dialog only to a host that turns it on, which
-  the app does not do yet. The gallery shows a one-question and a two-question ask.
+  lone pick and never typed words. omp sends this dialog only to a host that turns it on, so the
+  app turns it on (`set_ask_dialog`) once each omp it starts or resumes says it is ready, before
+  the first prompt. An omp without that command refuses it and keeps asking one `select` at a
+  time, which the card answers as any select. The gallery shows a one-question and a
+  two-question ask.
 
 ### Changed
 
@@ -540,6 +543,13 @@ Notable changes to C-Harness. The format follows
 - `ch-app`: a session with an open question sits in Needs you, as one waiting on an approval
   does, and the sidebar line under it now says "waiting for you" instead of "waiting for
   approval".
+- `ch-app`: omp runs in `--mode rpc-ui`, its RPC mode with the tool UI on, so a tool such as
+  `ask` can ask you something through the question card, not only an extension. Tool approvals
+  come as before. omp's docs say bash commands still run without a pseudo-terminal, as under
+  `rpc`; that was not checked against a running omp. The notices a tool can now send
+  (`notify`, `setStatus`, `setWidget`, `set_editor_text`) take no answer and are not shown yet.
+- `ch-core`: the transcript keeps the `set_ask_dialog` request beside omp's answer, so a record
+  says whether `ask` came as one dialog or as one select per question.
 
 ### Fixed
 
