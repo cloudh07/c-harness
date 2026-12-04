@@ -93,7 +93,7 @@ button that states the cost.
    or a hang ends the start with the `repo` stage, kept apart from `start` so a damaged
    repository is not mistaken for a provider. It checks the working tree for project omp
    config (`.omp`, `.claude`, `.codex`, `.gemini`) and warns. It asks omp whether a Claude
-   subscription login is stored and which providers the user already turned off, then starts `omp --mode rpc` with a config overlay
+   subscription login is stored and which providers the user already turned off, then starts `omp --mode rpc-ui` with a config overlay
    that keeps those off and adds `google-antigravity`, plus `anthropic` while a login is
    stored or the answer was not recognised.
 4. omp events stream back. `ch-core` folds them into the session state. An approval request
