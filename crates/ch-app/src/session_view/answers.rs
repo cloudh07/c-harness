@@ -1,4 +1,4 @@
-//! The lines approvals leave in the thread once they stop waiting.
+//! The lines approvals and questions leave in the thread once they stop waiting.
 //!
 //! omp asks before a tool runs, so a card turns up between two stretches of the reply. When the
 //! person answers it, or omp takes it back, a line takes the card's place at the spot the reply
@@ -11,6 +11,8 @@ use gpui_kit::Div;
 
 use super::trace::lined_up;
 use crate::approval_card::{answered_line, withdrawn_line};
+use crate::assets::Icon;
+use crate::thread_rows::settled;
 
 /// How far the reply had got when an approval settled.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,9 @@ pub(super) enum How {
     },
     /// omp took the request back before the person answered.
     Withdrawn,
+    /// The person answered or skipped a question. Only the finished line is kept, so a secret
+    /// answer is never held here.
+    Asked { glyph: Icon, words: String },
 }
 
 /// An approval that stopped waiting, and where its line sits in the reply.
@@ -55,6 +60,7 @@ pub(super) fn line(p: Palette, how: &How) -> Div {
     match how {
         How::Answered { decision, at } => answered_line(p, *decision, at),
         How::Withdrawn => withdrawn_line(p),
+        How::Asked { glyph, words } => settled(p, *glyph, words.clone()),
     }
 }
 
@@ -83,10 +89,12 @@ impl Answers {
     /// Notes that the person answered a request with `decision` at `at`, with the reply at
     /// `spot`.
     pub(super) fn answered(&mut self, decision: ApprovalDecision, at: String, spot: Spot) {
-        self.now.push(Settled {
-            spot,
-            how: How::Answered { decision, at },
-        });
+        self.add(How::Answered { decision, at }, spot);
+    }
+
+    /// Notes that a request stopped waiting as `how` says, with the reply at `spot`.
+    pub(super) fn add(&mut self, how: How, spot: Spot) {
+        self.now.push(Settled { spot, how });
     }
 
     /// Adds a line for each request omp took back since the last look, `withdrawn` being the
@@ -220,6 +228,27 @@ mod tests {
         assert_eq!((answers.now(), answers.past(0, 1)), (&[][..], &[][..]));
         assert!(!answers.sync(1, spot(0, 0)), "already shown once");
         assert!(answers.sync(2, spot(0, 0)));
+    }
+
+    #[test]
+    fn an_answered_question_keeps_its_line_in_order_with_the_approvals() {
+        let mut answers = Answers::new(0);
+        answers.answered(ApprovalDecision::Deny, "14:01".into(), spot(2, 0));
+        let asked = How::Asked {
+            glyph: Icon::Check,
+            words: "Answered by you, 14:02: SQLite".into(),
+        };
+        answers.add(asked.clone(), spot(5, 1));
+        assert_eq!(
+            answers.now(),
+            [
+                answered(ApprovalDecision::Deny, "14:01", spot(2, 0)),
+                Settled {
+                    spot: spot(5, 1),
+                    how: asked,
+                },
+            ]
+        );
     }
 
     #[test]

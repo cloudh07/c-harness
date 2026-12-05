@@ -230,6 +230,26 @@ Notable changes to C-Harness. The format follows
   a start that failed, and says nothing about the work. The next run, a land or closing the
   session takes it down. Settings, Notifications turns it off and can add the system alert
   sound, which is off by default. Both switches save as soon as they are flipped.
+- `ch-app`: a question card in the thread when omp asks you something it used to get a cancel
+  for: a list to pick from (a `select` that is not a tool approval), a yes or no (`confirm`),
+  or a typed answer (`input`, `editor`). Send answer waits for a pick or for words, Skip
+  question sends a cancel, and 1 to 9 pick an option while the card has the keyboard. A card
+  never takes focus when it appears. A secret input is hidden as it is typed and masked in the
+  session record, and the line a card leaves in the thread never repeats typed words. A dialog
+  the card cannot read is still cancelled. The gallery shows the card with
+  `--gallery-page=question`.
+- `ch-app`: the question card answers omp's `ask` dialog: one or several questions, each with
+  its own options and omp's pick marked Recommended. A question that takes one answer shows
+  radios, one that takes several shows checkboxes, and each has a box for words of your own.
+  One Send answers them all, once every one-answer question has a pick or words. Skip and stop
+  the run sends the skip, which omp treats as a stop. 1 to 9 pick only on a card that asks one
+  question, and never while you type. Typed words go in the session record as a typed answer
+  does, with keys and other known secret shapes masked, and the line the card leaves names a
+  lone pick and never typed words. omp sends this dialog only to a host that turns it on, so the
+  app turns it on (`set_ask_dialog`) once each omp it starts or resumes says it is ready, before
+  the first prompt. An omp without that command refuses it and keeps asking one `select` at a
+  time, which the card answers as any select. The gallery shows a one-question and a
+  two-question ask.
 
 ### Changed
 
@@ -520,8 +540,21 @@ Notable changes to C-Harness. The format follows
   and cost are not rewound, and no model call is made. If the app closes between the code restore
   and omp saving the move, the two can disagree after a resume; nothing detects that yet.
 - `ch-core`: the transcript does not keep omp's `get_entries` requests or their answers.
+- `ch-app`: a session with an open question sits in Needs you, as one waiting on an approval
+  does, and the sidebar line under it now says "waiting for you" instead of "waiting for
+  approval".
+- `ch-app`: omp runs in `--mode rpc-ui`, its RPC mode with the tool UI on, so a tool such as
+  `ask` can ask you something through the question card, not only an extension. Tool approvals
+  come as before. omp's docs say bash commands still run without a pseudo-terminal, as under
+  `rpc`; that was not checked against a running omp. The notices a tool can now send
+  (`notify`, `setStatus`, `setWidget`, `set_editor_text`) take no answer and are not shown yet.
+- `ch-core`: the transcript keeps the `set_ask_dialog` request beside omp's answer, so a record
+  says whether `ask` came as one dialog or as one select per question.
 
 ### Fixed
+
+- `ch-app`: omp's `form` dialog is cancelled at once, so an extension that sends one cannot
+  leave the run waiting for an answer the app has no screen for.
 
 - `ch-app`: the app opens again. Its shortcuts (`secondary-n`, `secondary-,`, `secondary-b`,
   `secondary-i`) are now read against the OS it runs on, where `secondary` is command on macOS
@@ -612,8 +645,12 @@ Notable changes to C-Harness. The format follows
   creating or removing a worktree, or deleting its checkpoints, runs no program the repository
   names. It also drops `GIT_ALTERNATE_OBJECT_DIRECTORIES` from git's environment, like the
   other variables that point git at another repository.
-- Approval dialogs the app cannot answer (`confirm`, `input`, `editor`, `ask`) are cancelled,
-  which omp treats as a refusal.
+- Dialogs the app cannot answer (`form`, and any the question card cannot read) are cancelled.
+  omp reads that as a refusal, and for an `ask` it stops the run.
+- A question from omp's `ask` tool is never drawn as a tool approval, even when the model titles
+  it `Allow tool:` and labels its options like one. omp ends every `ask` question it sends as a
+  `select` with an `Other (type your own)` row that the model cannot write, and a `select` with
+  that row now always opens the question card.
 - `ch-app`: the session itself refuses a land while the agent works or waits on you, not only
   the Land button. Tests pin down that no button grants anything on its own: an answer goes
   out only for an approval omp still holds open, once, and with a choice omp offered.

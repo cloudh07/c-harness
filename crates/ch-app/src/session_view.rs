@@ -12,6 +12,7 @@ mod leftovers;
 mod marks;
 mod message;
 mod now;
+mod questions;
 mod resume;
 mod review;
 mod step;
@@ -131,6 +132,8 @@ pub struct SessionView {
     parsed: inspector::Parsed,
     leftovers: Leftovers,
     follow: follow::Follow,
+    /// What the person has picked or typed on each question the agent is waiting on.
+    drafts: crate::question_card::Drafts,
     /// Seconds since the Unix epoch at the last tick, so times on screen move on with the clock.
     second: u64,
     /// Asked whether it has focus when a run finishes.
@@ -214,6 +217,7 @@ impl SessionView {
             parsed: inspector::Parsed::default(),
             leftovers,
             follow: follow::Follow::new(cx),
+            drafts: crate::question_card::Drafts::default(),
             second: driver::epoch_ms() / 1_000,
             window: window.window_handle(),
             _ticker: ticker,
@@ -700,6 +704,7 @@ fn write_transcript(session: &str, text: &str) -> Result<String, String> {
 
 impl Render for SessionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_questions(window, cx);
         let inspector = self.inspector(window, cx);
         let main = div()
             .flex()

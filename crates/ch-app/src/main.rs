@@ -20,6 +20,7 @@ mod outbound_view;
 mod panels;
 mod parts;
 mod preflight;
+mod question_card;
 mod reply_rows;
 mod resize;
 mod ring;

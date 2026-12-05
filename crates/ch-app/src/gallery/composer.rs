@@ -146,7 +146,7 @@ fn specimen(p: Palette, state: &State) -> Div {
 }
 
 /// Typed words with the caret after them, held still as the board draws it.
-fn typed(p: Palette, text: &'static str) -> Div {
+pub(super) fn typed(p: Palette, text: &'static str) -> Div {
     let caret = div()
         .ml(px(CARET_GAP))
         .w(px(CARET_W))

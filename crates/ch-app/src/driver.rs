@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use ch_core::{
-    ApprovalDecision, ApprovalRequest, ClientAction, ContextMeter, ContextState, STATS_COMMAND,
-    Session, SessionState, Transcript, Usage, redact_secrets, run_ended,
+    ApprovalDecision, ApprovalRequest, ClientAction, ContextMeter, ContextState, QuestionAnswer,
+    QuestionRequest, STATS_COMMAND, Session, SessionState, Transcript, Usage, redact_secrets,
+    run_ended,
 };
 use ch_protocol::runner::{
     ClientFrame, LandRequest, RunnerFrame, RunnerLine, SECRET_SCAN_PROTOCOL, StartSession,
@@ -18,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::link::{Link, LinkEvent};
 
+mod ask_dialog;
 mod checkpoints;
 mod cost;
 mod first_reply;
@@ -30,12 +32,17 @@ pub use first_reply::FIRST_REPLY_MS;
 use history::Earlier;
 pub use history::EarlierTurns;
 
-const OMP_ARGS: [&str; 2] = ["--mode", "rpc"];
+/// `rpc-ui` is `rpc` with omp's tool UI on, so a tool such as `ask` can send dialogs and notices.
+/// Tool approvals come as they do under `rpc` (omp's rpc.md, Extension UI Sub-Protocol).
+const OMP_ARGS: [&str; 2] = ["--mode", "rpc-ui"];
 const PUMP_LIMIT: usize = 256;
 const LOG_LIMIT: usize = 200;
 const RECORD_LIMIT: usize = 50_000;
 /// omp dialogs that wait for an answer the app has no screen for. omp reads a cancel as no.
-const UNANSWERABLE_DIALOGS: &[&str] = &["confirm", "input", "editor", "ask"];
+/// omp 18.13.1 has no `form` dialog at all: it first appears in omp 19.1.0's RPC types.
+const UNANSWERABLE_DIALOGS: &[&str] = &["form"];
+/// The dialogs the question card or the approval card can show, when the frame is well formed.
+const SHOWN_DIALOGS: &[&str] = &["select", "confirm", "input", "editor", "ask"];
 /// How much of an unknown request id a log line repeats.
 const SHOWN_ID_CHARS: usize = 40;
 /// How long a land waits for a diff once omp has stopped. The runner refuses a land while a
@@ -335,6 +342,25 @@ impl Driver {
         }
     }
 
+    /// Sends the person's answer to an open question, or a skip. A secret answer goes to omp
+    /// as typed and into the transcript masked.
+    pub fn answer_question(&mut self, id: &str, answer: &QuestionAnswer) -> Result<(), String> {
+        let reply = self
+            .session
+            .pending_questions()
+            .iter()
+            .find(|q| q.id() == id)
+            .ok_or_else(|| "That question is no longer open.".to_string())?
+            .reply(answer)
+            .map_err(|e| e.to_string())?;
+        let answered = ClientAction::QuestionAnswered { id: id.to_string() };
+        if self.send_omp_as(&reply.frame, &reply.record, Some(answered)) {
+            Ok(())
+        } else {
+            Err("The runner is gone, so the answer was not sent.".to_string())
+        }
+    }
+
     /// Asks the runner to run `command`. Refused while the agent works, since a check must
     /// measure work that is standing still.
     pub fn verify(&mut self, command: &str) -> bool {
@@ -474,6 +500,7 @@ impl Driver {
                 if self.context.on_omp(frame) {
                     self.ask_context();
                 }
+                self.turn_on_ask_dialog(before);
                 self.on_resume_frame(frame);
                 self.cancel_unanswerable(frame);
                 self.on_rewind_frame(frame);
@@ -608,14 +635,25 @@ impl Driver {
         let Some(id) = frame.get("id").and_then(Value::as_str) else {
             return;
         };
-        // A select that is not a tool approval has no screen either, and omp would wait on it.
+        // A dialog the cards cannot read (no options, no title) has no screen either, and omp
+        // would wait on it.
         let unanswerable = UNANSWERABLE_DIALOGS.contains(&method)
-            || (method == "select" && ApprovalRequest::parse(frame).is_none());
+            || (SHOWN_DIALOGS.contains(&method)
+                && ApprovalRequest::parse(frame).is_none()
+                && QuestionRequest::parse(frame).is_none());
         if !unanswerable {
             return;
         }
         let reply = json!({ "type": "extension_ui_response", "id": id, "cancelled": true });
-        if self.send_omp(&reply, None) {
+        if !self.send_omp(&reply, None) {
+            return;
+        }
+        // omp reads a cancelled `ask` as the person skipping, and stops the run.
+        if method == "ask" {
+            self.note(
+                "omp asked questions C-Harness could not read. They were skipped, which stops the agent's run.",
+            );
+        } else {
             self.note(&format!(
                 "omp asked for a {method} dialog, which C-Harness cannot show yet. It was answered no."
             ));
@@ -706,10 +744,15 @@ impl Driver {
     }
 
     fn send_omp(&mut self, frame: &Value, action: Option<ClientAction>) -> bool {
+        self.send_omp_as(frame, frame, action)
+    }
+
+    /// Sends `frame` but keeps `record` in the transcript, for a frame that carries a secret.
+    fn send_omp_as(&mut self, frame: &Value, record: &Value, action: Option<ClientAction>) -> bool {
         if !self.link.send(frame.to_string()) {
             return false;
         }
-        let record = self.transcript.outgoing((self.clock)(), frame);
+        let record = self.transcript.outgoing((self.clock)(), record);
         self.keep(record);
         if let Some(action) = action {
             self.session.apply_action(&action);

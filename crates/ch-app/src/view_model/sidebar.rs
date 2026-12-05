@@ -68,7 +68,7 @@ pub fn row_status(
         SessionState::Idle => "waiting for a prompt".to_string(),
         SessionState::Starting => "starting".to_string(),
         SessionState::Running => "running".to_string(),
-        SessionState::NeedsYou => "waiting for approval".to_string(),
+        SessionState::NeedsYou => "waiting for you".to_string(),
         SessionState::NeedsReview => match files_changed {
             Some(1) => "1 file changed".to_string(),
             Some(files) => format!("{files} files changed"),
@@ -206,7 +206,7 @@ mod tests {
         let detail = |state| row_status(state, None, false, None);
         assert_eq!(
             detail(SessionState::NeedsYou),
-            (SessionState::NeedsYou, "waiting for approval".to_string())
+            (SessionState::NeedsYou, "waiting for you".to_string())
         );
         assert_eq!(detail(SessionState::Running).1, "running");
         assert_eq!(detail(SessionState::Starting).1, "starting");

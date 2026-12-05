@@ -8,7 +8,7 @@ use ch_ui::cells::State;
 
 use super::Action;
 
-/// Held on an approval.
+/// Held on an approval or a question.
 pub const ANSWER: &str = "Waiting for your answer";
 /// Sent, and the model has said nothing yet.
 pub const FIRST_REPLY: &str = "Waiting for the first reply";
@@ -22,7 +22,7 @@ pub const WORKING: &str = "Working";
 /// What the session says about the turn in flight.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Signals<'a> {
-    /// The id of the oldest approval omp is waiting on.
+    /// The id of the oldest approval omp is waiting on, else of the oldest question.
     pub approval: Option<&'a str>,
     pub retrying: Option<&'a Retrying>,
     /// The wait for the model's first word.

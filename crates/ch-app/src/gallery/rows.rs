@@ -108,7 +108,7 @@ const SPECIMENS: [Specimen; 10] = [
         "Needs you",
         SessionState::NeedsYou,
         "Fix flaky restore test",
-        "waiting for approval",
+        "waiting for you",
     ),
     Specimen::state(
         "Ready for review",
